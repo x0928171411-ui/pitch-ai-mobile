@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>投球 AI 分析 - 3D 動力鏈與 60FPS 完整版</title>
+  <title>投球 AI 分析 - 3D 動力鏈與極速分析版</title>
   <style>
     :root {
       --glass: rgba(140, 148, 158, 0.65);
@@ -43,6 +43,18 @@
       object-fit: contain;
     }
     #analysisCanvas { display: none; }
+
+    /* 不可用 display:none，否則 iOS Safari 會凍結硬體影片解碼 */
+    video#procVideo {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 2px;
+      height: 2px;
+      opacity: 0.001;
+      pointer-events: none;
+      z-index: -1;
+    }
 
     .topbar {
       position: absolute;
@@ -503,7 +515,7 @@
 </head>
 <body>
   <div class="stage">
-    <video id="camPreview" autoplay playsinline muted></video>
+    <video id="camPreview" autoplay playsinline webkit-playsinline muted></video>
     <canvas id="analysisCanvas"></canvas>
 
     <div class="topbar">
@@ -642,7 +654,7 @@
     </div>
   </div>
 
-  <video id="procVideo" playsinline muted style="display:none;"></video>
+  <video id="procVideo" preload="auto" playsinline webkit-playsinline muted></video>
 
   <script type="module">
     import { PoseLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
@@ -707,6 +719,10 @@
       [27, 31], [28, 32]
     ];
 
+    const MODEL_URL =
+      "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
+
+    let visionFileset = null;
     let landmarker = null;
     let stream = null;
     let mediaRecorder = null;
@@ -752,37 +768,36 @@
       cancelTaskFlag = true;
     });
 
-    async function ensureLandmarker() {
-      if (landmarker) return landmarker;
-      showLoading("載入 AI 骨架模型中...", "優先啟用 GPU 加速（異常時自動切換 CPU）", 20);
-      const vision = await FilesetResolver.forVisionTasks(
-        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-      );
-
-      const modelUrl =
-        "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
-
-      for (const delegate of ["GPU", "CPU"]) {
+    async function buildLandmarker(delegates = ["GPU", "CPU"]) {
+      if (!visionFileset) {
+        visionFileset = await FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+        );
+      }
+      for (const delegate of delegates) {
         try {
-          landmarker = await PoseLandmarker.createFromOptions(vision, {
-            baseOptions: { modelAssetPath: modelUrl, delegate },
+          const lm = await PoseLandmarker.createFromOptions(visionFileset, {
+            baseOptions: { modelAssetPath: MODEL_URL, delegate },
             runningMode: "IMAGE",
             numPoses: 1,
             minPoseDetectionConfidence: 0.25,
             minPosePresenceConfidence: 0.25,
             minTrackingConfidence: 0.25
           });
-          landmarker._delegate = delegate;
-          break;
-        } catch (err) {
-          landmarker = null;
-        }
+          lm._delegate = delegate;
+          return lm;
+        } catch (err) {}
       }
+      return null;
+    }
 
+    async function ensureLandmarker() {
+      if (landmarker) return landmarker;
+      showLoading("載入 AI 骨架模型中...", "啟用高速 GPU 推論引擎", 20);
+      landmarker = await buildLandmarker(["GPU", "CPU"]);
       if (!landmarker) {
         throw new Error("無法初始化 MediaPipe 骨架模型，請檢查網路連線。");
       }
-
       hideLoading();
       return landmarker;
     }
@@ -801,11 +816,8 @@
       recDock.style.display = "flex";
 
       const attempts = [
-        // 1. 優先強制要求 1080p @ 60fps
         { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { min: 55, ideal: 60 } },
-        // 2. 若 1080p 不支援 60fps，降為 720p @ 60fps（iOS 網頁最容易成功的 60fps 規格）
         { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { min: 55, ideal: 60 } },
-        // 3. 最後退回一般預設解析度與幀率
         { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
         { facingMode: { ideal: "environment" } }
       ];
@@ -824,7 +836,6 @@
         return;
       }
 
-      // 針對 iOS Safari 補做一次幀率鎖定（若硬體支援則拉到最高 60fps）
       const track = stream.getVideoTracks()[0];
       if (track.getCapabilities) {
         const caps = track.getCapabilities();
@@ -915,18 +926,51 @@
         currentVideoUrl = url;
         await ensureLandmarker();
 
-        showLoading("讀取影片中...", "準備進行 3D 動力鏈與手腕軌跡分析", 5);
+        showLoading("讀取影片中...", "正在初始化硬體影片解碼...", 5);
+        await new Promise(r => setTimeout(r, 20));
 
+        procVideo.pause();
+        procVideo.removeAttribute("src");
+        procVideo.load();
         procVideo.src = url;
+        procVideo.load();
+
         await new Promise((resolve, reject) => {
-          procVideo.onloadedmetadata = () => resolve();
-          procVideo.onerror = () => reject(new Error("影片讀取失敗"));
+          if (procVideo.readyState >= 2 && procVideo.videoWidth > 0) {
+            resolve();
+            return;
+          }
+          const timer = setTimeout(() => {
+            if (procVideo.videoWidth > 0) resolve();
+            else reject(new Error("影片載入逾時，請重新選取影片"));
+          }, 8000);
+
+          const done = () => {
+            if (procVideo.videoWidth > 0) {
+              clearTimeout(timer);
+              resolve();
+            }
+          };
+          procVideo.onloadedmetadata = done;
+          procVideo.onloadeddata = done;
+          procVideo.oncanplay = done;
+          procVideo.onerror = () => {
+            clearTimeout(timer);
+            reject(new Error("影片讀取失敗"));
+          };
         });
+
+        // 預熱喚醒 iOS Safari 硬體影片解碼器，讓後續逐格跳轉瞬間完成
+        try {
+          await procVideo.play();
+          procVideo.pause();
+        } catch (e) {}
 
         const duration = procVideo.duration || 3.0;
         const vw = procVideo.videoWidth;
         const vh = procVideo.videoHeight;
 
+        // 顯示與匯出畫布維持 1280px 高畫質
         const scale = Math.min(1, 1280 / Math.max(vw, vh));
         const cw = Math.round(vw * scale);
         const ch = Math.round(vh * scale);
@@ -934,6 +978,15 @@
         canvas.height = ch;
         lastCw = cw;
         lastCh = ch;
+
+        // AI 骨架推論畫布最佳化為 640px 純 GPU 畫布，大幅提升手機速度
+        const dScale = Math.min(1, 640 / Math.max(vw, vh));
+        const dw = Math.round(vw * dScale);
+        const dh = Math.round(vh * dScale);
+        const detectCanvas = document.createElement("canvas");
+        detectCanvas.width = dw;
+        detectCanvas.height = dh;
+        const detectCtx = detectCanvas.getContext("2d");
 
         sampleFps = parseInt(fpsSelect.value, 10) || 60;
         lastAnalyzedFps = sampleFps;
@@ -943,18 +996,13 @@
         analyzedFrames = [];
         detectedCount = 0;
 
-        const offCanvas = document.createElement("canvas");
-        offCanvas.width = cw;
-        offCanvas.height = ch;
-        const offCtx = offCanvas.getContext("2d", { willReadFrequently: true });
-
         for (let i = 0; i < totalSteps; i++) {
           if (cancelTaskFlag) break;
 
           const t = Math.min(duration - 0.001, i * dt);
           if (Math.abs(procVideo.currentTime - t) > 0.002) {
             await new Promise((resolve) => {
-              const timer = setTimeout(resolve, 300);
+              const timer = setTimeout(resolve, 120);
               procVideo.onseeked = () => {
                 clearTimeout(timer);
                 resolve();
@@ -963,24 +1011,34 @@
             });
           }
 
-          offCtx.drawImage(procVideo, 0, 0, cw, ch);
-          const input = landmarker._delegate === "GPU"
-            ? offCanvas
-            : offCtx.getImageData(0, 0, cw, ch);
-          const res = landmarker.detect(input);
+          detectCtx.drawImage(procVideo, 0, 0, dw, dh);
+          let res;
+          try {
+            const input = landmarker._delegate === "GPU"
+              ? detectCanvas
+              : detectCtx.getImageData(0, 0, dw, dh);
+            res = landmarker.detect(input);
+          } catch (err) {
+            // 若瀏覽器 WebGL 異常，自動無縫退回 CPU 模式繼續完成分析
+            landmarker = await buildLandmarker(["CPU"]);
+            res = landmarker.detect(detectCtx.getImageData(0, 0, dw, dh));
+          }
+
           const lms = res.landmarks?.[0] || res.poseLandmarks?.[0] || null;
           const worldLms = res.worldLandmarks?.[0] || null;
           if (lms) detectedCount++;
 
           analyzedFrames.push({ lms, worldLms, timeSec: t });
 
-          if (i % 4 === 0 || i === totalSteps - 1) {
+          if (i % 3 === 0 || i === totalSteps - 1) {
             showLoading(
               `AI 投球分析中 (${landmarker._delegate})...`,
               `已處理 ${i + 1} / ${totalSteps} 格（${sampleFps} FPS，偵測骨架 ${detectedCount} 格）`,
               10 + Math.round(((i + 1) / totalSteps) * 85),
               "停止並檢視已分析部分"
             );
+            // 讓瀏覽器更新進度條並釋放 GPU 佇列，避免手機畫面凍結
+            await new Promise(r => setTimeout(r, 0));
           }
         }
 
@@ -1512,7 +1570,6 @@
 
       if (showTrajectory) {
         const pts = [];
-        // 從「抬腳」那一格才開始繪製軌跡，並於第一個手腕最低點停止
         const drawStart = keyframes.KL ?? 0;
         const drawLimit = Math.min(idx, trajectoryEndIdx);
         for (let i = drawStart; i <= drawLimit; i++) {
@@ -1762,7 +1819,7 @@
       procVideo.pause();
       if (Math.abs(procVideo.currentTime - 0) > 0.002) {
         await new Promise((resolve) => {
-          const timer = setTimeout(resolve, 300);
+          const timer = setTimeout(resolve, 200);
           procVideo.onseeked = () => { clearTimeout(timer); resolve(); };
           procVideo.currentTime = 0;
         });
