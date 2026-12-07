@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>投球 AI 分析 - 3D 動力鏈穩定版 v2.6</title>
+  <title>投球 AI 分析 - 3D 動力鏈穩定版 v2.7</title>
   <style>
     :root {
       --glass: rgba(140, 148, 158, 0.65);
@@ -59,7 +59,7 @@
       z-index: 1;
     }
 
-    /* 上方工具列：單行可左右滑動，避免折行遮擋右側數據面板與壓縮垂直空間 */
+    /* 上方工具列：固定上下兩排呈現，取消橫向捲動 */
     .topbar {
       position: absolute;
       top: max(8px, env(safe-area-inset-top));
@@ -67,45 +67,57 @@
       right: max(10px, env(safe-area-inset-right));
       z-index: 25;
       display: flex;
-      flex-wrap: nowrap;
+      flex-direction: column;
       gap: 6px;
-      align-items: center;
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: none;
-      padding-bottom: 2px;
-      pointer-events: auto;
+      pointer-events: none;
     }
-    .topbar::-webkit-scrollbar { display: none; }
-    .topbar > * { flex-shrink: 0; }
+    .topbar-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      align-items: center;
+      pointer-events: none;
+    }
+    .topbar-row > * {
+      pointer-events: auto;
+      flex-shrink: 0;
+    }
 
     .pill {
       background: rgba(15, 23, 42, 0.85);
       border: 1px solid var(--glass-border);
       color: #fff;
-      padding: 6px 10px;
+      padding: 5px 8px;
       border-radius: 999px;
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 600;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
       backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
     }
     .pill select, .pill input {
       background: transparent;
       border: none;
       color: #7dd3fc;
       font-weight: 700;
-      font-size: 12px;
+      font-size: 11px;
       outline: none;
     }
-    .pill input[type="number"] { width: 42px; text-align: center; }
+    .pill input[type="number"] { width: 38px; text-align: center; }
+
+    #specPill {
+      max-width: 175px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
 
     button.btn {
       border: none;
       border-radius: 999px;
-      padding: 7px 12px;
+      padding: 6px 11px;
       font-size: 12px;
       font-weight: 700;
       cursor: pointer;
@@ -113,6 +125,7 @@
       background: rgba(30, 41, 59, 0.9);
       border: 1px solid var(--glass-border);
       backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
     }
     button.btn-primary { background: #0284c7; }
     button.btn-ok { background: #16a34a; }
@@ -120,13 +133,13 @@
     button.btn-danger { background: #dc2626; }
     button.btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
-    /* 右側中文數據面板 */
+    /* 右側中文數據面板（位於上下兩排工具列下方，可透過底部開關隨時隱藏） */
     .hud-right {
       position: absolute;
-      top: calc(max(8px, env(safe-area-inset-top)) + 44px);
+      top: calc(max(8px, env(safe-area-inset-top)) + 74px);
       right: max(10px, env(safe-area-inset-right));
       z-index: 15;
-      width: 216px;
+      width: 214px;
       display: none;
       flex-direction: column;
       gap: 7px;
@@ -228,7 +241,7 @@
       font-weight: 700;
     }
 
-    /* 底部進度條與手動校準列：貼齊真實可視底部 (100dvh + safe-area) */
+    /* 底部進度條與手動校準列 */
     .bottom-bar {
       position: absolute;
       left: max(10px, env(safe-area-inset-left));
@@ -331,21 +344,31 @@
     }
     .toggle-group {
       display: flex;
-      gap: 5px;
+      gap: 4px;
       align-items: center;
       flex-wrap: nowrap;
+    }
+    #frameInfo {
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      margin-right: 2px;
+    }
+    .toggle-chips-wrap {
+      display: flex;
+      gap: 4px;
+      align-items: center;
     }
     .toggle-chip {
       background: rgba(15, 23, 42, 0.85);
       border: 1px solid rgba(255,255,255,0.28);
       color: #e2e8f0;
       border-radius: 999px;
-      padding: 3px 8px;
+      padding: 3px 7px;
       font-size: 11px;
       font-weight: 700;
       display: inline-flex;
       align-items: center;
-      gap: 4px;
+      gap: 3px;
       cursor: pointer;
       user-select: none;
       white-space: nowrap;
@@ -402,10 +425,10 @@
     .kf-group.rel .kf-set { background: rgba(255, 255, 255, 0.18); color: #ffffff; }
     .kf-set:active { filter: brightness(1.4); }
 
-    /* 手機直屏（Portrait）：4 組影格按鈕採 2×2 整齊網格，完全免滑動且不被底部工具列遮擋 */
+    /* 手機直屏（Portrait）：4 組影格按鈕採 2×2 整齊網格 */
     @media (max-width: 640px) and (orientation: portrait) {
       .hud-right {
-        width: 186px;
+        width: 184px;
       }
       .kf-row {
         flex-direction: column;
@@ -413,6 +436,7 @@
       }
       .toggle-group {
         justify-content: space-between;
+        width: 100%;
       }
       .kf-buttons {
         display: grid;
@@ -430,24 +454,24 @@
       }
     }
 
-    /* 手機橫屏（Landscape）：壓縮上下控制列高度，確保在 Safari 橫屏分頁列開啟時仍完整可點 */
+    /* 手機橫屏（Landscape）：精簡高度並保持免拖曳兩排 */
     @media (max-height: 500px) {
       .topbar {
         top: 4px;
-        gap: 5px;
+        gap: 4px;
       }
       .pill {
-        padding: 4px 8px;
+        padding: 3px 7px;
         font-size: 11px;
       }
       button.btn {
-        padding: 5px 10px;
+        padding: 4px 9px;
         font-size: 11px;
       }
       .hud-right {
-        top: 38px;
+        top: 60px;
         width: 204px;
-        transform: scale(0.8);
+        transform: scale(0.78);
         transform-origin: top right;
       }
       .bottom-bar {
@@ -620,34 +644,41 @@
     <video id="camPreview" autoplay playsinline webkit-playsinline muted></video>
     <canvas id="analysisCanvas"></canvas>
 
+    <!-- 上下兩排選項（第一排：參數設定｜第二排：操作按鈕與狀態） -->
     <div class="topbar">
-      <span class="pill" style="color:#fde047;">v2.6</span>
-      <div class="pill">
-        慣用手
-        <select id="armSelect">
-          <option value="right" selected>右投</option>
-          <option value="left">左投</option>
-        </select>
+      <div class="topbar-row">
+        <span class="pill" style="color:#fde047;">v2.7</span>
+        <div class="pill">
+          慣用手
+          <select id="armSelect">
+            <option value="right" selected>右投</option>
+            <option value="left">左投</option>
+          </select>
+        </div>
+        <div class="pill">
+          身高
+          <input id="heightInput" type="number" value="180" min="130" max="220" />
+          <span>cm</span>
+        </div>
+        <div class="pill">
+          幀率
+          <select id="fpsSelect">
+            <option value="60" selected>60 FPS</option>
+            <option value="90">90 FPS</option>
+            <option value="120">120 FPS</option>
+            <option value="240">240 FPS</option>
+          </select>
+        </div>
       </div>
-      <div class="pill">
-        身高(cm)
-        <input id="heightInput" type="number" value="180" min="130" max="220" />
+
+      <div class="topbar-row">
+        <button id="btnCam" class="btn btn-primary">啟動相機</button>
+        <button id="btnImport" class="btn">匯入影片</button>
+        <button id="btnReanalyze" class="btn btn-ok" style="display:none;">重新分析</button>
+        <button id="btnOpenExport" class="btn btn-export" style="display:none;">下載影片</button>
+        <button id="btnBackCam" class="btn" style="display:none;">重新錄影</button>
+        <span id="specPill" class="pill">尚未啟動</span>
       </div>
-      <div class="pill">
-        分析幀率
-        <select id="fpsSelect">
-          <option value="60" selected>60 FPS</option>
-          <option value="90">90 FPS</option>
-          <option value="120">120 FPS</option>
-          <option value="240">240 FPS</option>
-        </select>
-      </div>
-      <button id="btnCam" class="btn btn-primary">啟動相機</button>
-      <button id="btnImport" class="btn">匯入影片</button>
-      <button id="btnReanalyze" class="btn btn-ok" style="display:none;">重新分析</button>
-      <button id="btnOpenExport" class="btn btn-export" style="display:none;">下載影片</button>
-      <button id="btnBackCam" class="btn" style="display:none;">重新錄影</button>
-      <span id="specPill" class="pill">尚未啟動</span>
       <input id="fileInput" type="file" accept="video/*,video/mp4,video/quicktime" />
     </div>
 
@@ -704,13 +735,18 @@
       </div>
       <div class="kf-row">
         <div class="toggle-group">
-          <span id="frameInfo">影格 0 / 0</span>
-          <label class="toggle-chip">
-            <input type="checkbox" id="chkLiveSkeleton" checked />關節圖
-          </label>
-          <label class="toggle-chip">
-            <input type="checkbox" id="chkLiveTrajectory" checked />手腕軌跡
-          </label>
+          <span id="frameInfo">0/0 (0.00s)</span>
+          <div class="toggle-chips-wrap">
+            <label class="toggle-chip">
+              <input type="checkbox" id="chkLiveSkeleton" checked />關節
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="chkLiveTrajectory" checked />軌跡
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="chkLiveHud" checked />數據
+            </label>
+          </div>
         </div>
         <div id="kfButtons" class="kf-buttons"></div>
       </div>
@@ -798,6 +834,7 @@
     const speedSelect = document.getElementById("speedSelect");
     const chkLiveSkeleton = document.getElementById("chkLiveSkeleton");
     const chkLiveTrajectory = document.getElementById("chkLiveTrajectory");
+    const chkLiveHud = document.getElementById("chkLiveHud");
     const frameInfo = document.getElementById("frameInfo");
     const kfButtons = document.getElementById("kfButtons");
 
@@ -963,6 +1000,7 @@
       canvas.style.display = "none";
       hudRight.style.display = "none";
       bottomBar.style.display = "none";
+      btnCam.style.display = "inline-block";
       btnBackCam.style.display = "none";
       btnReanalyze.style.display = "none";
       btnOpenExport.style.display = "none";
@@ -986,7 +1024,7 @@
       }
 
       if (!stream) {
-        specPill.textContent = "無法開啟相機（請確認 HTTPS 與權限）";
+        specPill.textContent = "無法開啟相機";
         return;
       }
 
@@ -1062,7 +1100,7 @@
         computeBiomechanics(lastCw, lastCh, 1 / sampleFps, keyframes);
         renderHud();
         seekAndRender(currentIdx);
-        specPill.textContent = `已更新重算 (${heightInput.value}cm / ${sampleFps}fps)`;
+        specPill.textContent = `已重算 (${heightInput.value}cm/${sampleFps}fps)`;
       } else {
         await analyzeVideoSource(currentVideoSource);
       }
@@ -1187,13 +1225,14 @@
         camPreview.style.display = "none";
         recDock.style.display = "none";
         canvas.style.display = "block";
-        hudRight.style.display = "flex";
+        hudRight.style.display = chkLiveHud.checked ? "flex" : "none";
         bottomBar.style.display = "flex";
+        btnCam.style.display = "none";
         btnBackCam.style.display = "inline-block";
         btnReanalyze.style.display = "inline-block";
         btnOpenExport.style.display = "inline-block";
 
-        specPill.textContent = `骨架：${detectedCount}/${analyzedFrames.length} 格 (${sampleFps}fps / ${landmarker._delegate})`;
+        specPill.textContent = `骨架 ${detectedCount}/${analyzedFrames.length} (${sampleFps}fps/${landmarker._delegate})`;
         scrubber.max = Math.max(0, analyzedFrames.length - 1);
         currentIdx = keyframes.REL ?? Math.floor(analyzedFrames.length * 0.7);
         scrubber.value = currentIdx;
@@ -1570,7 +1609,7 @@
           computeBiomechanics(lastCw, lastCh, 1 / sampleFps, keyframes);
           renderHud();
           drawOverlay(currentIdx);
-          specPill.textContent = `已校準${labelMap[key]} → 影格 ${currentIdx}`;
+          specPill.textContent = `已校準${labelMap[key]} → ${currentIdx}`;
         });
       });
 
@@ -1781,7 +1820,7 @@
       }
 
       if (targetCtx === ctx) {
-        frameInfo.textContent = `影格 ${idx} / ${analyzedFrames.length - 1}（${f.timeSec.toFixed(2)} 秒）`;
+        frameInfo.textContent = `${idx}/${analyzedFrames.length - 1} (${f.timeSec.toFixed(2)}s)`;
       }
     }
 
@@ -1817,6 +1856,11 @@
     });
     chkLiveTrajectory.addEventListener("change", () => {
       if (!isPlaying && analyzedFrames.length) drawOverlay(currentIdx);
+    });
+    chkLiveHud.addEventListener("change", () => {
+      if (analyzedFrames.length) {
+        hudRight.style.display = chkLiveHud.checked ? "flex" : "none";
+      }
     });
 
     speedSelect.addEventListener("change", () => {
@@ -1895,6 +1939,7 @@
       stopPlayback();
       expSkeleton.checked = chkLiveSkeleton.checked;
       expTrajectory.checked = chkLiveTrajectory.checked;
+      expHud.checked = chkLiveHud.checked;
       expSpeed.value = String(playbackSpeed);
       downloadFallback.style.display = "none";
       downloadFallback.innerHTML = "";
