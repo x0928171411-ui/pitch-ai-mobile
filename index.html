@@ -1701,7 +1701,7 @@
       seekAndRender(currentIdx);
     });
 
-    // ====== 下載分析影片流程（標準非分段 MP4） ======
+    // ====== 下載分析影片流程（支援 iOS 一鍵分享存相簿） ======
     btnOpenExport.addEventListener("click", () => {
       if (!analyzedFrames.length) return;
       stopPlayback();
@@ -1849,19 +1849,44 @@
       const dlUrl = URL.createObjectURL(blob);
       const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
       const filename = `pitch_ai_${rate}x_${ts}.${ext}`;
+      const videoFile = new File([blob], filename, { type: blobType });
 
-      const a = document.createElement("a");
-      a.href = dlUrl;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      const canNativeShare = !!(navigator.canShare && navigator.canShare({ files: [videoFile] }));
 
-      downloadFallback.innerHTML =
-        `匯出完成！若手機未自動開始下載，請點此：<br>` +
-        `<a href="${dlUrl}" download="${filename}">手動下載 ${filename}</a>`;
-      downloadFallback.style.display = "block";
-      exportModal.style.display = "flex";
+      if (canNativeShare) {
+        downloadFallback.innerHTML =
+          `匯出完成！點下方按鈕叫出選單並選「儲存影片」：<br><br>` +
+          `<button id="btnNativeShare" class="btn btn-ok" style="width:100%;margin-bottom:8px;">分享 / 儲存到相簿</button>` +
+          `<a href="${dlUrl}" download="${filename}" style="font-size:12px;">或改存到「檔案」App (${filename})</a>`;
+        downloadFallback.style.display = "block";
+        exportModal.style.display = "flex";
+
+        document.getElementById("btnNativeShare").addEventListener("click", async () => {
+          try {
+            await navigator.share({
+              files: [videoFile],
+              title: "投球 AI 分析影片"
+            });
+          } catch (err) {
+            if (err.name !== "AbortError") {
+              alert("無法開啟分享選單，請改點下方連結下載。");
+            }
+          }
+        });
+      } else {
+        const a = document.createElement("a");
+        a.href = dlUrl;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+
+        downloadFallback.innerHTML =
+          `匯出完成！若未自動開始下載，請點此：<br>` +
+          `<a href="${dlUrl}" download="${filename}">手動下載 ${filename}</a>`;
+        downloadFallback.style.display = "block";
+        exportModal.style.display = "flex";
+      }
     });
   </script>
 </body>
