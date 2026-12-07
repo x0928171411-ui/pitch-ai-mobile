@@ -1,0 +1,1854 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>投球 AI 分析 - 3D 動力鏈與連續軌跡版</title>
+  <style>
+    :root {
+      --glass: rgba(140, 148, 158, 0.65);
+      --glass-border: rgba(255, 255, 255, 0.28);
+      --accent: #38bdf8;
+      --danger: #ef4444;
+      --text: #ffffff;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #000;
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      overflow: hidden;
+    }
+
+    .stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      background: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    video#camPreview, canvas#analysisCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    #analysisCanvas { display: none; }
+
+    .topbar {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      right: 12px;
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      pointer-events: none;
+    }
+    .topbar > * { pointer-events: auto; }
+    .pill {
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid var(--glass-border);
+      color: #fff;
+      padding: 7px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      backdrop-filter: blur(8px);
+    }
+    .pill select, .pill input {
+      background: transparent;
+      border: none;
+      color: #7dd3fc;
+      font-weight: 700;
+      font-size: 12px;
+      outline: none;
+    }
+    .pill input[type="number"] { width: 46px; text-align: center; }
+
+    button.btn {
+      border: none;
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      color: #fff;
+      background: rgba(30, 41, 59, 0.88);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(8px);
+    }
+    button.btn-primary { background: #0284c7; }
+    button.btn-ok { background: #16a34a; }
+    button.btn-export { background: #7c3aed; }
+    button.btn-danger { background: #dc2626; }
+    button.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* 右側中文數據面板 */
+    .hud-right {
+      position: absolute;
+      top: 58px;
+      right: 12px;
+      z-index: 15;
+      width: 224px;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .hud-card {
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+    }
+    .hud-title {
+      font-size: 12px;
+      letter-spacing: 0.5px;
+      text-align: center;
+      color: #ffffff;
+      margin-bottom: 6px;
+      font-weight: 800;
+    }
+    .ks-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      margin: 4px 0;
+    }
+    .ks-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+    }
+    .ks-badge {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #2563eb;
+      color: #fff;
+      font-size: 11px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+    }
+    .ks-badge.warn { background: #ea580c; }
+    .ks-right {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .ks-val { font-weight: 700; color: #f8fafc; }
+    .ks-ms { font-size: 10px; color: #e2e8f0; opacity: 0.9; }
+    .ks-diag {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px solid rgba(255,255,255,0.22);
+      font-size: 11px;
+      line-height: 1.35;
+      font-weight: 700;
+      color: #fef08a;
+      text-align: center;
+    }
+    .ks-diag.good { color: #bbf7d0; }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .m-card {
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      border-radius: 10px;
+      padding: 8px 6px;
+      text-align: center;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+    .m-label {
+      font-size: 11px;
+      line-height: 1.25;
+      color: rgba(255,255,255,0.95);
+      font-weight: 700;
+    }
+    .m-num {
+      font-size: 22px;
+      font-weight: 800;
+      margin: 2px 0 0;
+      line-height: 1.15;
+      font-variant-numeric: tabular-nums;
+    }
+    .m-unit {
+      font-size: 10px;
+      color: rgba(255,255,255,0.88);
+      font-weight: 700;
+    }
+
+    /* 底部進度條與手動校準列 */
+    .bottom-bar {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: 10px;
+      z-index: 20;
+      display: none;
+      flex-direction: column;
+      gap: 7px;
+      background: rgba(2, 6, 23, 0.58);
+      padding: 8px 10px;
+      border-radius: 12px;
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.14);
+    }
+    .scrubber-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .play-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(255,255,255,0.92);
+      color: #0f172a;
+      font-size: 15px;
+      font-weight: 900;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .step-btn {
+      height: 32px;
+      padding: 0 9px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.35);
+      background: rgba(15, 23, 42, 0.85);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .step-btn:active { background: #38bdf8; color: #0f172a; }
+    .range-wrap {
+      position: relative;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      height: 24px;
+    }
+    input[type="range"]#scrubber {
+      width: 100%;
+      accent-color: #ffffff;
+      height: 8px;
+      cursor: pointer;
+      position: relative;
+      z-index: 2;
+      margin: 0;
+    }
+    .kf-markers {
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      top: 0;
+      bottom: 0;
+      pointer-events: none;
+      z-index: 1;
+    }
+    .kf-mark {
+      position: absolute;
+      top: 2px;
+      width: 4px;
+      height: 20px;
+      border-radius: 2px;
+      transform: translateX(-50%);
+      opacity: 0.9;
+    }
+    .speed-select {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(255,255,255,0.45);
+      color: #fff;
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      outline: none;
+    }
+    .kf-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      flex-wrap: wrap;
+    }
+    .toggle-group {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .toggle-chip {
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid rgba(255,255,255,0.28);
+      color: #e2e8f0;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .toggle-chip input {
+      accent-color: #38bdf8;
+      margin: 0;
+    }
+    .kf-buttons {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .kf-group {
+      display: inline-flex;
+      align-items: stretch;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid rgba(56, 189, 248, 0.7);
+      background: rgba(15, 23, 42, 0.88);
+    }
+    .kf-group.mer { border-color: rgba(239, 68, 68, 0.85); }
+    .kf-group.rel { border-color: rgba(255, 255, 255, 0.85); }
+    .kf-chip {
+      background: transparent;
+      border: none;
+      color: #e0f2fe;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .kf-set {
+      background: rgba(56, 189, 248, 0.22);
+      border: none;
+      border-left: 1px solid rgba(255,255,255,0.2);
+      color: #7dd3fc;
+      padding: 4px 7px;
+      font-size: 10px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .kf-group.mer .kf-set { background: rgba(239, 68, 68, 0.25); color: #fca5a5; }
+    .kf-group.rel .kf-set { background: rgba(255, 255, 255, 0.18); color: #ffffff; }
+    .kf-set:active { filter: brightness(1.4); }
+
+    .rec-dock {
+      position: absolute;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+    .shutter {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      border: 4px solid #fff;
+      background: var(--danger);
+      cursor: pointer;
+      box-shadow: 0 0 20px rgba(239,68,68,0.6);
+    }
+    .shutter.recording {
+      border-radius: 16px;
+      transform: scale(0.85);
+      animation: pulse 1s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.7); }
+      50% { box-shadow: 0 0 0 14px rgba(239,68,68,0); }
+    }
+
+    /* 匯出設定彈窗 */
+    .modal-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 40;
+      background: rgba(2, 6, 23, 0.76);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      backdrop-filter: blur(4px);
+    }
+    .modal-card {
+      width: min(360px, 92vw);
+      background: #0f172a;
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: 0 16px 40px rgba(0,0,0,0.55);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .modal-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      color: #fff;
+    }
+    .opt-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 8px 10px;
+      background: rgba(30, 41, 59, 0.75);
+      border-radius: 10px;
+    }
+    .opt-row input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: #38bdf8;
+    }
+    .opt-row select {
+      background: #0f172a;
+      color: #7dd3fc;
+      border: 1px solid rgba(255,255,255,0.22);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .download-fallback {
+      display: none;
+      margin-top: 4px;
+      padding: 10px;
+      border-radius: 10px;
+      background: rgba(22, 163, 74, 0.18);
+      border: 1px solid rgba(34, 197, 94, 0.5);
+      text-align: center;
+      font-size: 13px;
+    }
+    .download-fallback a {
+      color: #86efac;
+      font-weight: 800;
+      text-decoration: underline;
+    }
+
+    .overlay-loading {
+      position: absolute;
+      inset: 0;
+      z-index: 50;
+      background: rgba(2, 6, 23, 0.88);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      text-align: center;
+      padding: 20px;
+    }
+    .progress-bar {
+      width: min(320px, 80vw);
+      height: 10px;
+      background: #1e293b;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #fde047, #ef4444, #a855f7);
+      transition: width 0.12s linear;
+    }
+    #fileInput { display: none; }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <video id="camPreview" autoplay playsinline muted></video>
+    <canvas id="analysisCanvas"></canvas>
+
+    <div class="topbar">
+      <div class="pill">
+        慣用手
+        <select id="armSelect">
+          <option value="right" selected>右投</option>
+          <option value="left">左投</option>
+        </select>
+      </div>
+      <div class="pill">
+        身高(cm)
+        <input id="heightInput" type="number" value="180" min="130" max="220" />
+      </div>
+      <div class="pill">
+        分析幀率
+        <select id="fpsSelect">
+          <option value="60" selected>60 FPS</option>
+          <option value="90">90 FPS</option>
+          <option value="120">120 FPS</option>
+          <option value="240">240 FPS</option>
+        </select>
+      </div>
+      <button id="btnCam" class="btn btn-primary">啟動相機</button>
+      <button id="btnImport" class="btn">匯入影片</button>
+      <button id="btnReanalyze" class="btn btn-ok" style="display:none;">重新分析</button>
+      <button id="btnOpenExport" class="btn btn-export" style="display:none;">下載影片</button>
+      <button id="btnBackCam" class="btn" style="display:none;">重新錄影</button>
+      <span id="specPill" class="pill">尚未啟動</span>
+      <input id="fileInput" type="file" accept="video/*" />
+    </div>
+
+    <!-- 右側中文數據面板 -->
+    <div id="hudRight" class="hud-right">
+      <div class="hud-card">
+        <div class="hud-title">動力鏈發力順序 (3D)</div>
+        <div id="ksList"></div>
+        <div id="ksDiag" class="ks-diag"></div>
+      </div>
+      <div class="metrics-grid">
+        <div class="m-card">
+          <div class="m-label">手腕速度</div>
+          <div id="valHandSpeed" class="m-num">--</div>
+          <div class="m-unit">公里/時</div>
+        </div>
+        <div class="m-card">
+          <div class="m-label">身體前衝</div>
+          <div id="valBodyVel" class="m-num">--</div>
+          <div class="m-unit">公里/時</div>
+        </div>
+        <div class="m-card">
+          <div class="m-label">放球高度</div>
+          <div id="valRelHeight" class="m-num">--</div>
+          <div class="m-unit">公分</div>
+        </div>
+        <div class="m-card">
+          <div class="m-label">放球延伸</div>
+          <div id="valRelExt" class="m-num">--</div>
+          <div class="m-unit">公分</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="recDock" class="rec-dock">
+      <button id="btnShutter" class="shutter" title="開始/停止錄影" disabled></button>
+    </div>
+
+    <div id="bottomBar" class="bottom-bar">
+      <div class="scrubber-row">
+        <button id="btnPlay" class="play-btn">▶</button>
+        <button id="btnPrevFrame" class="step-btn" title="上一格">-1</button>
+        <div class="range-wrap">
+          <div id="kfMarkers" class="kf-markers"></div>
+          <input id="scrubber" type="range" min="0" max="0" value="0" step="1" />
+        </div>
+        <button id="btnNextFrame" class="step-btn" title="下一格">+1</button>
+        <select id="speedSelect" class="speed-select" title="播放倍率">
+          <option value="1">1x</option>
+          <option value="0.5" selected>0.5x</option>
+          <option value="0.25">0.25x</option>
+          <option value="0.1">0.1x</option>
+        </select>
+      </div>
+      <div class="kf-row">
+        <div class="toggle-group">
+          <span id="frameInfo">影格 0 / 0</span>
+          <label class="toggle-chip">
+            <input type="checkbox" id="chkLiveSkeleton" checked />關節圖
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="chkLiveTrajectory" checked />手腕軌跡
+          </label>
+        </div>
+        <div id="kfButtons" class="kf-buttons"></div>
+      </div>
+    </div>
+
+    <!-- 下載分析影片設定彈窗 -->
+    <div id="exportModal" class="modal-backdrop">
+      <div class="modal-card">
+        <h3 class="modal-title">下載分析影片設定</h3>
+        <label class="opt-row">
+          <span>顯示人體關節圖</span>
+          <input type="checkbox" id="expSkeleton" checked />
+        </label>
+        <label class="opt-row">
+          <span>顯示手腕軌跡圖</span>
+          <input type="checkbox" id="expTrajectory" checked />
+        </label>
+        <label class="opt-row">
+          <span>顯示右側數據面板</span>
+          <input type="checkbox" id="expHud" checked />
+        </label>
+        <div class="opt-row">
+          <span>匯出播放倍率</span>
+          <select id="expSpeed">
+            <option value="1">1x（原速）</option>
+            <option value="0.5" selected>0.5x（慢動作）</option>
+            <option value="0.25">0.25x（極慢動作）</option>
+            <option value="0.1">0.1x（逐格慢動作）</option>
+          </select>
+        </div>
+        <div id="downloadFallback" class="download-fallback"></div>
+        <div class="modal-actions">
+          <button id="btnCloseExport" class="btn">關閉</button>
+          <button id="btnStartExport" class="btn btn-export">開始匯出並下載</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="loadingOverlay" class="overlay-loading">
+      <div id="loadingTitle" style="font-size:16px;font-weight:800;">載入 AI 骨架模型中...</div>
+      <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
+      <div id="loadingSub" style="font-size:12px;color:#cbd5e1;">首次使用需下載 MediaPipe Full 模型</div>
+      <button id="btnCancelTask" class="btn btn-danger" style="display:none;margin-top:6px;">停止</button>
+    </div>
+  </div>
+
+  <video id="procVideo" playsinline muted style="display:none;"></video>
+
+  <script type="module">
+    import { PoseLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+    const camPreview = document.getElementById("camPreview");
+    const canvas = document.getElementById("analysisCanvas");
+    const ctx = canvas.getContext("2d");
+    const procVideo = document.getElementById("procVideo");
+
+    const armSelect = document.getElementById("armSelect");
+    const heightInput = document.getElementById("heightInput");
+    const fpsSelect = document.getElementById("fpsSelect");
+    const btnCam = document.getElementById("btnCam");
+    const btnImport = document.getElementById("btnImport");
+    const btnReanalyze = document.getElementById("btnReanalyze");
+    const btnOpenExport = document.getElementById("btnOpenExport");
+    const btnBackCam = document.getElementById("btnBackCam");
+    const btnShutter = document.getElementById("btnShutter");
+    const fileInput = document.getElementById("fileInput");
+    const specPill = document.getElementById("specPill");
+
+    const hudRight = document.getElementById("hudRight");
+    const ksList = document.getElementById("ksList");
+    const ksDiag = document.getElementById("ksDiag");
+    const valHandSpeed = document.getElementById("valHandSpeed");
+    const valBodyVel = document.getElementById("valBodyVel");
+    const valRelHeight = document.getElementById("valRelHeight");
+    const valRelExt = document.getElementById("valRelExt");
+
+    const recDock = document.getElementById("recDock");
+    const bottomBar = document.getElementById("bottomBar");
+    const btnPlay = document.getElementById("btnPlay");
+    const btnPrevFrame = document.getElementById("btnPrevFrame");
+    const btnNextFrame = document.getElementById("btnNextFrame");
+    const scrubber = document.getElementById("scrubber");
+    const kfMarkers = document.getElementById("kfMarkers");
+    const speedSelect = document.getElementById("speedSelect");
+    const chkLiveSkeleton = document.getElementById("chkLiveSkeleton");
+    const chkLiveTrajectory = document.getElementById("chkLiveTrajectory");
+    const frameInfo = document.getElementById("frameInfo");
+    const kfButtons = document.getElementById("kfButtons");
+
+    const exportModal = document.getElementById("exportModal");
+    const expSkeleton = document.getElementById("expSkeleton");
+    const expTrajectory = document.getElementById("expTrajectory");
+    const expHud = document.getElementById("expHud");
+    const expSpeed = document.getElementById("expSpeed");
+    const btnCloseExport = document.getElementById("btnCloseExport");
+    const btnStartExport = document.getElementById("btnStartExport");
+    const downloadFallback = document.getElementById("downloadFallback");
+
+    const loadingOverlay = document.getElementById("loadingOverlay");
+    const loadingTitle = document.getElementById("loadingTitle");
+    const loadingSub = document.getElementById("loadingSub");
+    const progressFill = document.getElementById("progressFill");
+    const btnCancelTask = document.getElementById("btnCancelTask");
+
+    const CONNECTIONS = [
+      [11, 12], [23, 24], [11, 23], [12, 24],
+      [11, 13], [13, 15], [12, 14], [14, 16],
+      [23, 25], [25, 27], [24, 26], [26, 28],
+      [27, 31], [28, 32]
+    ];
+
+    let landmarker = null;
+    let stream = null;
+    let mediaRecorder = null;
+    let chunks = [];
+    let isRecording = false;
+    let cancelTaskFlag = false;
+
+    let currentVideoUrl = null;
+    let lastAnalyzedFps = null;
+    let lastCw = 0;
+    let lastCh = 0;
+
+    let analyzedFrames = [];
+    let detectedCount = 0;
+    let summaryMetrics = null;
+    let keyframes = {};
+    let trajectoryEndIdx = 0;
+    let currentIdx = 0;
+    let isPlaying = false;
+    let isExporting = false;
+    let playRaf = null;
+    let playbackSpeed = 0.5;
+    let sampleFps = 60;
+
+    function showLoading(title, sub, pct = 0, cancelText = "") {
+      loadingOverlay.style.display = "flex";
+      loadingTitle.textContent = title;
+      loadingSub.textContent = sub;
+      progressFill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+      if (cancelText) {
+        btnCancelTask.textContent = cancelText;
+        btnCancelTask.style.display = "inline-block";
+      } else {
+        btnCancelTask.style.display = "none";
+      }
+    }
+    function hideLoading() {
+      loadingOverlay.style.display = "none";
+      btnCancelTask.style.display = "none";
+    }
+
+    btnCancelTask.addEventListener("click", () => {
+      cancelTaskFlag = true;
+    });
+
+    async function ensureLandmarker() {
+      if (landmarker) return landmarker;
+      showLoading("載入 AI 骨架模型中...", "優先啟用 GPU 加速（異常時自動切換 CPU）", 20);
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+      );
+
+      const modelUrl =
+        "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
+
+      for (const delegate of ["GPU", "CPU"]) {
+        try {
+          landmarker = await PoseLandmarker.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: modelUrl, delegate },
+            runningMode: "IMAGE",
+            numPoses: 1,
+            minPoseDetectionConfidence: 0.25,
+            minPosePresenceConfidence: 0.25,
+            minTrackingConfidence: 0.25
+          });
+          landmarker._delegate = delegate;
+          break;
+        } catch (err) {
+          landmarker = null;
+        }
+      }
+
+      if (!landmarker) {
+        throw new Error("無法初始化 MediaPipe 骨架模型，請檢查網路連線。");
+      }
+
+      hideLoading();
+      return landmarker;
+    }
+
+    async function startCamera() {
+      stopPlayback();
+      if (stream) stream.getTracks().forEach(t => t.stop());
+
+      canvas.style.display = "none";
+      hudRight.style.display = "none";
+      bottomBar.style.display = "none";
+      btnBackCam.style.display = "none";
+      btnReanalyze.style.display = "none";
+      btnOpenExport.style.display = "none";
+      camPreview.style.display = "block";
+      recDock.style.display = "flex";
+
+      const attempts = [
+        { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 240 } },
+        { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 120 } },
+        { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } },
+        { facingMode: { ideal: "environment" } }
+      ];
+
+      for (const videoConstraint of attempts) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: videoConstraint });
+          break;
+        } catch (e) {
+          stream = null;
+        }
+      }
+
+      if (!stream) {
+        specPill.textContent = "無法開啟相機（請確認 HTTPS 與權限）";
+        return;
+      }
+
+      camPreview.srcObject = stream;
+      await camPreview.play();
+      const s = stream.getVideoTracks()[0].getSettings();
+      specPill.textContent = `${s.width || "?"}×${s.height || "?"} @ ${Math.round(s.frameRate || 30)}fps`;
+      btnShutter.disabled = false;
+    }
+
+    function pickMime() {
+      const list = [
+        "video/mp4;codecs=avc1.42E01E",
+        "video/mp4;codecs=avc1.4D401E",
+        "video/mp4;codecs=avc1",
+        "video/mp4",
+        "video/webm;codecs=vp8",
+        "video/webm"
+      ];
+      return list.find(t => MediaRecorder.isTypeSupported(t)) || "";
+    }
+
+    btnShutter.addEventListener("click", () => {
+      if (!stream) return;
+      if (!isRecording) {
+        chunks = [];
+        const mime = pickMime();
+        mediaRecorder = mime
+          ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 16_000_000 })
+          : new MediaRecorder(stream);
+
+        mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+        mediaRecorder.onstop = async () => {
+          const blob = new Blob(chunks, { type: mediaRecorder.mimeType || "video/webm" });
+          const url = URL.createObjectURL(blob);
+          await analyzeVideoUrl(url);
+        };
+        mediaRecorder.start();
+        isRecording = true;
+        btnShutter.classList.add("recording");
+        specPill.textContent = "錄影中... 投完請按停止";
+      } else {
+        isRecording = false;
+        btnShutter.classList.remove("recording");
+        mediaRecorder.stop();
+      }
+    });
+
+    btnImport.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      await analyzeVideoUrl(url);
+      fileInput.value = "";
+    });
+
+    btnReanalyze.addEventListener("click", async () => {
+      if (!currentVideoUrl) return;
+      const desiredFps = parseInt(fpsSelect.value, 10) || 60;
+
+      if (desiredFps === lastAnalyzedFps && analyzedFrames.length > 0) {
+        stopPlayback();
+        computeBiomechanics(lastCw, lastCh, 1 / sampleFps, keyframes);
+        renderHud();
+        seekAndRender(currentIdx);
+        specPill.textContent = `已更新重算 (${heightInput.value}cm / ${sampleFps}fps)`;
+      } else {
+        await analyzeVideoUrl(currentVideoUrl);
+      }
+    });
+
+    btnCam.addEventListener("click", startCamera);
+    btnBackCam.addEventListener("click", startCamera);
+
+    async function analyzeVideoUrl(url) {
+      try {
+        stopPlayback();
+        cancelTaskFlag = false;
+        currentVideoUrl = url;
+        await ensureLandmarker();
+
+        showLoading("讀取影片中...", "準備進行 3D 動力鏈與手腕軌跡分析", 5);
+
+        procVideo.src = url;
+        await new Promise((resolve, reject) => {
+          procVideo.onloadedmetadata = () => resolve();
+          procVideo.onerror = () => reject(new Error("影片讀取失敗"));
+        });
+
+        const duration = procVideo.duration || 3.0;
+        const vw = procVideo.videoWidth;
+        const vh = procVideo.videoHeight;
+
+        const scale = Math.min(1, 1280 / Math.max(vw, vh));
+        const cw = Math.round(vw * scale);
+        const ch = Math.round(vh * scale);
+        canvas.width = cw;
+        canvas.height = ch;
+        lastCw = cw;
+        lastCh = ch;
+
+        sampleFps = parseInt(fpsSelect.value, 10) || 60;
+        lastAnalyzedFps = sampleFps;
+        const totalSteps = Math.max(10, Math.floor(duration * sampleFps));
+        const dt = 1 / sampleFps;
+
+        analyzedFrames = [];
+        detectedCount = 0;
+
+        const offCanvas = document.createElement("canvas");
+        offCanvas.width = cw;
+        offCanvas.height = ch;
+        const offCtx = offCanvas.getContext("2d", { willReadFrequently: true });
+
+        for (let i = 0; i < totalSteps; i++) {
+          if (cancelTaskFlag) break;
+
+          const t = Math.min(duration - 0.001, i * dt);
+          if (Math.abs(procVideo.currentTime - t) > 0.002) {
+            await new Promise((resolve) => {
+              const timer = setTimeout(resolve, 300);
+              procVideo.onseeked = () => {
+                clearTimeout(timer);
+                resolve();
+              };
+              procVideo.currentTime = t;
+            });
+          }
+
+          offCtx.drawImage(procVideo, 0, 0, cw, ch);
+          const input = landmarker._delegate === "GPU"
+            ? offCanvas
+            : offCtx.getImageData(0, 0, cw, ch);
+          const res = landmarker.detect(input);
+          const lms = res.landmarks?.[0] || res.poseLandmarks?.[0] || null;
+          const worldLms = res.worldLandmarks?.[0] || null;
+          if (lms) detectedCount++;
+
+          analyzedFrames.push({ lms, worldLms, timeSec: t });
+
+          if (i % 4 === 0 || i === totalSteps - 1) {
+            showLoading(
+              `AI 投球分析中 (${landmarker._delegate})...`,
+              `已處理 ${i + 1} / ${totalSteps} 格（${sampleFps} FPS，偵測骨架 ${detectedCount} 格）`,
+              10 + Math.round(((i + 1) / totalSteps) * 85),
+              "停止並檢視已分析部分"
+            );
+          }
+        }
+
+        if (analyzedFrames.length < 5) {
+          hideLoading();
+          return;
+        }
+
+        computeBiomechanics(cw, ch, dt, null);
+        hideLoading();
+
+        camPreview.style.display = "none";
+        recDock.style.display = "none";
+        canvas.style.display = "block";
+        hudRight.style.display = "flex";
+        bottomBar.style.display = "flex";
+        btnBackCam.style.display = "inline-block";
+        btnReanalyze.style.display = "inline-block";
+        btnOpenExport.style.display = "inline-block";
+
+        specPill.textContent = `骨架：${detectedCount}/${analyzedFrames.length} 格 (${sampleFps}fps / ${landmarker._delegate})`;
+        scrubber.max = Math.max(0, analyzedFrames.length - 1);
+        currentIdx = keyframes.REL ?? Math.floor(analyzedFrames.length * 0.7);
+        scrubber.value = currentIdx;
+        renderHud();
+        seekAndRender(currentIdx);
+      } catch (err) {
+        hideLoading();
+        alert(`分析發生錯誤：${err.message}`);
+      }
+    }
+
+    function smoothArray(arr, halfWin = 2) {
+      return arr.map((v, i) => {
+        if (v === null || Number.isNaN(v)) return null;
+        let sum = 0, cnt = 0;
+        for (let k = Math.max(0, i - halfWin); k <= Math.min(arr.length - 1, i + halfWin); k++) {
+          if (arr[k] !== null && !Number.isNaN(arr[k])) {
+            sum += arr[k];
+            cnt++;
+          }
+        }
+        return cnt ? sum / cnt : null;
+      });
+    }
+
+    function unwrapAngles(arr) {
+      const out = [...arr];
+      let lastValid = null;
+      for (let i = 0; i < out.length; i++) {
+        if (out[i] === null) continue;
+        if (lastValid !== null) {
+          let diff = out[i] - lastValid;
+          while (diff > 180) { out[i] -= 360; diff -= 360; }
+          while (diff < -180) { out[i] += 360; diff += 360; }
+        }
+        lastValid = out[i];
+      }
+      return out;
+    }
+
+    function angleXZ(a, b) {
+      return Math.atan2((b.z ?? 0) - (a.z ?? 0), b.x - a.x) * (180 / Math.PI);
+    }
+
+    function angle2D(a, b) {
+      return Math.atan2(b.y - a.y, b.x - a.x) * (180 / Math.PI);
+    }
+
+    function elbowAngle(s, e, w) {
+      const v1x = s.x - e.x, v1y = s.y - e.y;
+      const v2x = w.x - e.x, v2y = w.y - e.y;
+      const dot = v1x * v2x + v1y * v2y;
+      const m = Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y) || 1e-6;
+      return Math.acos(Math.max(-1, Math.min(1, dot / m))) * (180 / Math.PI);
+    }
+
+    function computeBiomechanics(cw, ch, dt, manualKf = null) {
+      const isRight = armSelect.value === "right";
+      const sIdx = isRight ? 12 : 11;
+      const eIdx = isRight ? 14 : 13;
+      const wIdx = isRight ? 16 : 15;
+      const leadKneeIdx = isRight ? 25 : 26;
+      const trailAnkleIdx = isRight ? 28 : 27;
+
+      const pitcherHeightM = (parseFloat(heightInput.value) || 180) / 100;
+
+      const bodyHeightsPx = [];
+      for (const f of analyzedFrames) {
+        if (!f.lms) continue;
+        const headY = f.lms[0].y * ch;
+        const ankleY = Math.max(f.lms[27].y, f.lms[28].y) * ch;
+        const span = Math.abs(ankleY - headY) * 1.12;
+        if (span > ch * 0.15) bodyHeightsPx.push(span);
+      }
+      const medianPx = bodyHeightsPx.length
+        ? bodyHeightsPx.sort((a, b) => a - b)[Math.floor(bodyHeightsPx.length / 2)]
+        : ch * 0.5;
+      const metersPerPx = pitcherHeightM / medianPx;
+
+      // 放寬遮擋與透視重疊過濾，避免舉臂或繞背時手腕軌跡斷線
+      const rawWx = [];
+      const rawWy = [];
+      const maxStepPx = Math.max(cw, ch) * (0.28 * (60 / Math.max(sampleFps, 30)));
+
+      let lastGoodPt = null;
+      for (let i = 0; i < analyzedFrames.length; i++) {
+        const l = analyzedFrames[i].lms;
+        if (!l || (l[wIdx].visibility ?? 1) < 0.15) {
+          rawWx.push(null);
+          rawWy.push(null);
+          continue;
+        }
+        const pt = { x: l[wIdx].x * cw, y: l[wIdx].y * ch };
+        const jumpDist = lastGoodPt ? Math.hypot(pt.x - lastGoodPt.x, pt.y - lastGoodPt.y) : 0;
+
+        if (lastGoodPt && jumpDist > maxStepPx) {
+          rawWx.push(null);
+          rawWy.push(null);
+        } else {
+          rawWx.push(pt.x);
+          rawWy.push(pt.y);
+          lastGoodPt = pt;
+        }
+      }
+
+      // 放寬補點上限至 0.35 秒，讓遮擋區間平滑接續
+      const maxInterpGap = Math.max(10, Math.round(sampleFps * 0.35));
+      const interp = (arr) => {
+        const out = [...arr];
+        let i = 0;
+        while (i < out.length) {
+          if (out[i] !== null) { i++; continue; }
+          let j = i;
+          while (j < out.length && out[j] === null) j++;
+          const gap = j - i;
+          if (i > 0 && j < out.length && gap <= maxInterpGap) {
+            const v0 = out[i - 1], v1 = out[j];
+            for (let k = 0; k < gap; k++) {
+              out[i + k] = v0 + ((v1 - v0) * (k + 1)) / (gap + 1);
+            }
+          }
+          i = j;
+        }
+        return out;
+      };
+
+      const smoothWx = smoothArray(interp(rawWx), 1);
+      const smoothWy = smoothArray(interp(rawWy), 1);
+
+      const pelvisArr = [], torsoArr = [], elbowArr = [], shoulderArr = [];
+      const hipCxArr = [], hipCyArr = [];
+
+      analyzedFrames.forEach((f, idx) => {
+        f.wristPt = (smoothWx[idx] !== null && smoothWy[idx] !== null)
+          ? { x: smoothWx[idx], y: smoothWy[idx] }
+          : null;
+
+        if (!f.lms) {
+          pelvisArr.push(null); torsoArr.push(null);
+          elbowArr.push(null); shoulderArr.push(null);
+          hipCxArr.push(null); hipCyArr.push(null);
+          return;
+        }
+        const l = f.lms;
+        const wl = f.worldLms || f.lms;
+
+        pelvisArr.push(angleXZ(wl[23], wl[24]));
+        torsoArr.push(angleXZ(wl[11], wl[12]));
+        elbowArr.push(elbowAngle(l[sIdx], l[eIdx], l[wIdx]));
+        shoulderArr.push(angle2D(l[sIdx], l[eIdx]));
+        hipCxArr.push(((l[23].x + l[24].x) / 2) * cw);
+        hipCyArr.push(((l[23].y + l[24].y) / 2) * ch);
+      });
+
+      const smoothWin = Math.max(2, Math.round(sampleFps / 30));
+      const smoothWin3D = Math.max(3, Math.round(sampleFps / 20));
+      const sPelvis = smoothArray(unwrapAngles(pelvisArr), smoothWin3D);
+      const sTorso = smoothArray(unwrapAngles(torsoArr), smoothWin3D);
+      const sElbow = smoothArray(elbowArr, smoothWin);
+      const sShoulder = smoothArray(unwrapAngles(shoulderArr), smoothWin);
+      const sHipX = smoothArray(hipCxArr, smoothWin);
+      const sHipY = smoothArray(hipCyArr, smoothWin);
+
+      let autoMaxHandKmh = 0;
+      let autoRelIdx = Math.floor(analyzedFrames.length * 0.65);
+
+      for (let i = 0; i < analyzedFrames.length; i++) {
+        if (i > 0 && analyzedFrames[i].wristPt && analyzedFrames[i - 1].wristPt) {
+          const p0 = analyzedFrames[i - 1].wristPt;
+          const p1 = analyzedFrames[i].wristPt;
+          const distM = Math.hypot(p1.x - p0.x, p1.y - p0.y) * metersPerPx;
+          const kmh = (distM / dt) * 3.6;
+          analyzedFrames[i].wristSpeedKmh = kmh;
+          if (kmh > autoMaxHandKmh && kmh < 160) {
+            autoMaxHandKmh = kmh;
+            autoRelIdx = i;
+          }
+        } else {
+          analyzedFrames[i].wristSpeedKmh = 0;
+        }
+      }
+
+      const maxIdx = analyzedFrames.length - 1;
+      let klIdx, fsIdx, merIdx, relIdx;
+
+      if (manualKf && manualKf.REL !== undefined) {
+        klIdx = Math.max(0, Math.min(maxIdx, manualKf.KL));
+        fsIdx = Math.max(0, Math.min(maxIdx, manualKf.FS));
+        merIdx = Math.max(0, Math.min(maxIdx, manualKf.MER));
+        relIdx = Math.max(0, Math.min(maxIdx, manualKf.REL));
+      } else {
+        relIdx = autoRelIdx;
+        klIdx = Math.max(0, relIdx - Math.round(0.65 * sampleFps));
+        let minKneeY = Infinity;
+        for (let i = Math.max(0, relIdx - Math.round(1.1 * sampleFps)); i < Math.max(1, relIdx - Math.round(0.2 * sampleFps)); i++) {
+          const lms = analyzedFrames[i].lms;
+          if (lms && lms[leadKneeIdx].y < minKneeY) {
+            minKneeY = lms[leadKneeIdx].y;
+            klIdx = i;
+          }
+        }
+        fsIdx = Math.max(klIdx + 1, relIdx - Math.round(0.14 * sampleFps));
+        merIdx = Math.max(fsIdx, relIdx - Math.max(2, Math.round(0.04 * sampleFps)));
+      }
+
+      keyframes = { KL: klIdx, FS: fsIdx, MER: merIdx, REL: relIdx };
+
+// 找出放球點後「第一個」手腕最低點（一過底部開始反彈上揚就立刻截斷）
+      const ftSearchEnd = Math.min(maxIdx, relIdx + Math.round(0.4 * sampleFps));
+      const relY = analyzedFrames[relIdx]?.wristPt?.y ?? 0;
+      let lowestY = relY;
+      let lowestIdx = relIdx;
+      let riseCount = 0;
+
+      for (let i = relIdx + 1; i <= ftSearchEnd; i++) {
+        const pt = analyzedFrames[i].wristPt;
+        if (!pt) continue;
+        if (pt.y > lowestY) {
+          lowestY = pt.y;
+          lowestIdx = i;
+          riseCount = 0;
+        } else if (lowestY - relY > medianPx * 0.08 && pt.y < lowestY - medianPx * 0.01) {
+          riseCount++;
+          if (riseCount >= 2) break; // 確認手腕已過最低點並開始回彈，立刻停止
+        }
+      }
+      trajectoryEndIdx = lowestIdx;
+
+      const baseStart = Math.min(fsIdx, relIdx);
+      const baseEnd = Math.max(fsIdx, relIdx);
+      const winStart = Math.max(1, baseStart - Math.round(0.15 * sampleFps));
+      const winEnd = Math.min(maxIdx, baseEnd + Math.round(0.05 * sampleFps));
+
+      let peakPelvis = 0, peakTorso = 0, peakElbow = 0, peakShoulder = 0;
+      let peakPelvisIdx = winStart, peakTorsoIdx = winStart, peakElbowIdx = winStart, peakShoulderIdx = winStart;
+      let maxHandKmh = 0, maxBodyKmh = 0;
+
+      for (let i = winStart; i <= winEnd; i++) {
+        if (analyzedFrames[i].wristSpeedKmh > maxHandKmh && analyzedFrames[i].wristSpeedKmh < 160) {
+          maxHandKmh = analyzedFrames[i].wristSpeedKmh;
+        }
+        if (sHipX[i] !== null && sHipX[i - 1] !== null) {
+          const bDistM = Math.hypot(sHipX[i] - sHipX[i - 1], sHipY[i] - sHipY[i - 1]) * metersPerPx;
+          const bKmh = (bDistM / dt) * 3.6;
+          if (bKmh > maxBodyKmh && bKmh < 25) maxBodyKmh = bKmh;
+        }
+        if (sPelvis[i] !== null && sPelvis[i - 1] !== null) {
+          const v = Math.min(950, Math.abs(sPelvis[i] - sPelvis[i - 1]) / dt);
+          if (v > peakPelvis) { peakPelvis = v; peakPelvisIdx = i; }
+        }
+        if (sTorso[i] !== null && sTorso[i - 1] !== null) {
+          const v = Math.min(1300, Math.abs(sTorso[i] - sTorso[i - 1]) / dt);
+          if (v > peakTorso) { peakTorso = v; peakTorsoIdx = i; }
+        }
+        if (sElbow[i] !== null && sElbow[i - 1] !== null) {
+          const v = Math.min(2400, Math.abs(sElbow[i] - sElbow[i - 1]) / dt);
+          if (v > peakElbow) { peakElbow = v; peakElbowIdx = i; }
+        }
+        if (sShoulder[i] !== null && sShoulder[i - 1] !== null) {
+          const v = Math.min(3000, Math.abs(sShoulder[i] - sShoulder[i - 1]) / dt);
+          if (v > peakShoulder) { peakShoulder = v; peakShoulderIdx = i; }
+        }
+      }
+
+      const seq = [
+        { name: "骨盆", idealRank: 1, val: Math.round(peakPelvis), idx: peakPelvisIdx },
+        { name: "軀幹", idealRank: 2, val: Math.round(peakTorso), idx: peakTorsoIdx },
+        { name: "手肘", idealRank: 3, val: Math.round(peakElbow), idx: peakElbowIdx },
+        { name: "肩膀", idealRank: 4, val: Math.round(peakShoulder), idx: peakShoulderIdx }
+      ];
+
+      const sortedByTime = [...seq].sort((a, b) => (a.idx - b.idx) || (a.idealRank - b.idealRank));
+      const firstPeakIdx = sortedByTime[0].idx;
+      sortedByTime.forEach((item, rankIdx) => {
+        item.actualRank = rankIdx + 1;
+        item.relMs = Math.round((item.idx - firstPeakIdx) * dt * 1000);
+      });
+
+      const torsoVsPelvisMs = Math.round((peakTorsoIdx - peakPelvisIdx) * dt * 1000);
+      const isIdeal = sortedByTime.every(item => item.actualRank === item.idealRank);
+      let diagText = "";
+      if (isIdeal) {
+        diagText = `順序理想（軀幹晚骨盆 ${torsoVsPelvisMs}ms）`;
+      } else if (torsoVsPelvisMs < 0) {
+        diagText = `提早開肩：軀幹比骨盆早 ${Math.abs(torsoVsPelvisMs)}ms`;
+      } else {
+        diagText = `實際順序：${sortedByTime.map(x => x.name).join("→")}`;
+      }
+
+      let relHeightCm = 0, relExtCm = 0;
+      const relFrame = analyzedFrames[relIdx];
+      if (relFrame?.lms && relFrame.wristPt) {
+        const l = relFrame.lms;
+        const groundY = Math.max(l[27].y, l[28].y, l[31].y, l[32].y) * ch;
+        relHeightCm = Math.max(0, (groundY - relFrame.wristPt.y) * metersPerPx * 100);
+
+        const rubberX = l[trailAnkleIdx].x * cw;
+        relExtCm = Math.abs(relFrame.wristPt.x - rubberX) * metersPerPx * 100;
+      }
+
+      summaryMetrics = {
+        seq,
+        isIdeal,
+        diagText,
+        handSpeed: Math.round(maxHandKmh),
+        bodyVel: maxBodyKmh.toFixed(1),
+        relHeight: Math.round(relHeightCm),
+        relExt: Math.round(relExtCm)
+      };
+    }
+
+    function renderKeyframeMarkers() {
+      const total = Math.max(1, analyzedFrames.length - 1);
+      const colors = { KL: "#38bdf8", FS: "#facc15", MER: "#ef4444", REL: "#ffffff" };
+      kfMarkers.innerHTML = Object.entries(keyframes)
+        .map(([k, idx]) => {
+          const pct = (idx / total) * 100;
+          return `<div class="kf-mark" style="left:${pct}%;background:${colors[k]};"></div>`;
+        })
+        .join("");
+    }
+
+    function renderHud() {
+      if (!summaryMetrics) return;
+      ksList.innerHTML = summaryMetrics.seq
+        .map((item) => {
+          const isMismatch = item.actualRank !== item.idealRank;
+          return `
+            <div class="ks-row">
+              <div class="ks-left">
+                <span class="ks-badge ${isMismatch ? "warn" : ""}">${item.actualRank}</span>
+                ${item.name}
+              </div>
+              <div class="ks-right">
+                <span class="ks-val">${item.val}°/秒</span>
+                <span class="ks-ms">+${item.relMs}ms</span>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+      ksDiag.textContent = summaryMetrics.diagText;
+      ksDiag.className = "ks-diag" + (summaryMetrics.isIdeal ? " good" : "");
+
+      valHandSpeed.textContent = summaryMetrics.handSpeed || "--";
+      valBodyVel.textContent = summaryMetrics.bodyVel || "--";
+      valRelHeight.textContent = summaryMetrics.relHeight || "--";
+      valRelExt.textContent = summaryMetrics.relExt || "--";
+
+      const labelMap = { KL: "抬腳", FS: "著地", MER: "最大外旋", REL: "放球點" };
+      const clsMap = { KL: "", FS: "", MER: "mer", REL: "rel" };
+
+      kfButtons.innerHTML = Object.entries(keyframes)
+        .map(([k, idx]) => `
+          <span class="kf-group ${clsMap[k]}">
+            <button class="kf-chip" data-jump="${idx}" title="跳至${labelMap[k]}">${labelMap[k]} (${idx})</button>
+            <button class="kf-set" data-set="${k}" title="將目前影格設為${labelMap[k]}">設為此格</button>
+          </span>
+        `)
+        .join("");
+
+      kfButtons.querySelectorAll(".kf-chip").forEach(btn => {
+        btn.addEventListener("click", () => {
+          stopPlayback();
+          currentIdx = parseInt(btn.dataset.jump, 10);
+          scrubber.value = currentIdx;
+          seekAndRender(currentIdx);
+        });
+      });
+
+      kfButtons.querySelectorAll(".kf-set").forEach(btn => {
+        btn.addEventListener("click", () => {
+          stopPlayback();
+          const key = btn.dataset.set;
+          keyframes[key] = currentIdx;
+          computeBiomechanics(lastCw, lastCh, 1 / sampleFps, keyframes);
+          renderHud();
+          drawOverlay(currentIdx);
+          specPill.textContent = `已校準${labelMap[key]} → 影格 ${currentIdx}`;
+        });
+      });
+
+      renderKeyframeMarkers();
+    }
+
+    // 軌跡階段配色：抬腳至最大外旋前（亮黃） -> 最大外旋到放球點（紅） -> 放球點後至最低點（紫）
+    function phaseToColor(frameIdx) {
+      const merIdx = keyframes.MER ?? Infinity;
+      const relIdx = keyframes.REL ?? Infinity;
+      if (frameIdx < merIdx) return "#fde047";
+      if (frameIdx <= relIdx) return "#ef4444";
+      return "#a855f7";
+    }
+
+    function roundRectPath(c, x, y, w, h, r) {
+      c.beginPath();
+      c.moveTo(x + r, y);
+      c.arcTo(x + w, y, x + w, y + h, r);
+      c.arcTo(x + w, y + h, x, y + h, r);
+      c.arcTo(x, y + h, x, y, r);
+      c.arcTo(x, y, x + w, y, r);
+      c.closePath();
+    }
+
+    function drawHudOnCanvas(targetCtx, cw, ch) {
+      if (!summaryMetrics) return;
+      const scale = Math.max(0.65, Math.min(1.15, cw / 960));
+      const pad = Math.round(14 * scale);
+      const panelW = Math.round(230 * scale);
+      const x = cw - panelW - pad;
+      let y = pad;
+
+      targetCtx.save();
+
+      const card1H = Math.round(162 * scale);
+      roundRectPath(targetCtx, x, y, panelW, card1H, 10 * scale);
+      targetCtx.fillStyle = "rgba(30, 41, 59, 0.72)";
+      targetCtx.fill();
+      targetCtx.strokeStyle = "rgba(255,255,255,0.28)";
+      targetCtx.lineWidth = 1.2;
+      targetCtx.stroke();
+
+      targetCtx.fillStyle = "#ffffff";
+      targetCtx.font = `800 ${Math.round(13 * scale)}px sans-serif`;
+      targetCtx.textAlign = "center";
+      targetCtx.fillText("動力鏈發力順序 (3D)", x + panelW / 2, y + Math.round(22 * scale));
+
+      summaryMetrics.seq.forEach((item, i) => {
+        const rowY = y + Math.round((46 + i * 24) * scale);
+        const isMismatch = item.actualRank !== item.idealRank;
+
+        targetCtx.beginPath();
+        targetCtx.arc(x + Math.round(18 * scale), rowY - Math.round(4 * scale), Math.round(9 * scale), 0, Math.PI * 2);
+        targetCtx.fillStyle = isMismatch ? "#ea580c" : "#2563eb";
+        targetCtx.fill();
+
+        targetCtx.fillStyle = "#ffffff";
+        targetCtx.font = `800 ${Math.round(11 * scale)}px sans-serif`;
+        targetCtx.textAlign = "center";
+        targetCtx.fillText(String(item.actualRank), x + Math.round(18 * scale), rowY);
+
+        targetCtx.textAlign = "left";
+        targetCtx.font = `700 ${Math.round(13 * scale)}px sans-serif`;
+        targetCtx.fillText(item.name, x + Math.round(33 * scale), rowY);
+
+        targetCtx.textAlign = "right";
+        targetCtx.fillText(`${item.val}°/秒  +${item.relMs}ms`, x + panelW - Math.round(10 * scale), rowY);
+      });
+
+      targetCtx.fillStyle = summaryMetrics.isIdeal ? "#bbf7d0" : "#fef08a";
+      targetCtx.font = `700 ${Math.round(11 * scale)}px sans-serif`;
+      targetCtx.textAlign = "center";
+      targetCtx.fillText(summaryMetrics.diagText, x + panelW / 2, y + card1H - Math.round(10 * scale));
+
+      y += card1H + Math.round(8 * scale);
+
+      const gap = Math.round(8 * scale);
+      const boxW = (panelW - gap) / 2;
+      const boxH = Math.round(68 * scale);
+      const items = [
+        { label: "手腕速度", val: summaryMetrics.handSpeed || "--", unit: "公里/時" },
+        { label: "身體前衝", val: summaryMetrics.bodyVel || "--", unit: "公里/時" },
+        { label: "放球高度", val: summaryMetrics.relHeight || "--", unit: "公分" },
+        { label: "放球延伸", val: summaryMetrics.relExt || "--", unit: "公分" }
+      ];
+
+      items.forEach((it, idx) => {
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        const bx = x + col * (boxW + gap);
+        const by = y + row * (boxH + gap);
+
+        roundRectPath(targetCtx, bx, by, boxW, boxH, 10 * scale);
+        targetCtx.fillStyle = "rgba(30, 41, 59, 0.72)";
+        targetCtx.fill();
+        targetCtx.strokeStyle = "rgba(255,255,255,0.28)";
+        targetCtx.stroke();
+
+        targetCtx.textAlign = "center";
+        targetCtx.fillStyle = "rgba(255,255,255,0.92)";
+        targetCtx.font = `700 ${Math.round(11 * scale)}px sans-serif`;
+        targetCtx.fillText(it.label, bx + boxW / 2, by + Math.round(18 * scale));
+
+        targetCtx.fillStyle = "#ffffff";
+        targetCtx.font = `800 ${Math.round(22 * scale)}px sans-serif`;
+        targetCtx.fillText(String(it.val), bx + boxW / 2, by + Math.round(44 * scale));
+
+        targetCtx.fillStyle = "rgba(255,255,255,0.85)";
+        targetCtx.font = `700 ${Math.round(10 * scale)}px sans-serif`;
+        targetCtx.fillText(it.unit, bx + boxW / 2, by + Math.round(60 * scale));
+      });
+
+      targetCtx.restore();
+    }
+
+    function drawOverlay(idx, opts = null, targetCtx = ctx) {
+      const f = analyzedFrames[idx];
+      if (!f) return;
+
+      const showSkeleton = opts ? opts.showSkeleton : chkLiveSkeleton.checked;
+      const showTrajectory = opts ? opts.showTrajectory : chkLiveTrajectory.checked;
+      const showHud = opts ? opts.showHud : false;
+
+      const cw = targetCtx.canvas.width;
+      const ch = targetCtx.canvas.height;
+      targetCtx.clearRect(0, 0, cw, ch);
+      targetCtx.drawImage(procVideo, 0, 0, cw, ch);
+
+      if (showTrajectory) {
+        const pts = [];
+        // 從「抬腳」那一格才開始繪製軌跡，並於手腕最低點停止
+        const drawStart = keyframes.KL ?? 0;
+        const drawLimit = Math.min(idx, trajectoryEndIdx);
+        for (let i = drawStart; i <= drawLimit; i++) {
+          if (analyzedFrames[i].wristPt) {
+            pts.push({
+              x: analyzedFrames[i].wristPt.x,
+              y: analyzedFrames[i].wristPt.y,
+              frameIdx: i
+            });
+          }
+        }
+
+        // 放寬繪圖連續門檻，避免短暫遮擋造成軌跡斷線
+        const maxGap = Math.max(15, Math.round(sampleFps * 0.4));
+        targetCtx.lineWidth = Math.max(2, cw * 0.0024);
+        targetCtx.lineCap = "round";
+        targetCtx.lineJoin = "round";
+
+        for (let i = 1; i < pts.length; i++) {
+          const pPrev = pts[i - 1];
+          const pCurr = pts[i];
+          if (pCurr.frameIdx - pPrev.frameIdx > maxGap) continue;
+
+          targetCtx.beginPath();
+          targetCtx.strokeStyle = phaseToColor(pCurr.frameIdx);
+
+          if (i < pts.length - 1 && (pts[i + 1].frameIdx - pCurr.frameIdx <= maxGap)) {
+            const mid1x = (pPrev.x + pCurr.x) / 2;
+            const mid1y = (pPrev.y + pCurr.y) / 2;
+            const mid2x = (pCurr.x + pts[i + 1].x) / 2;
+            const mid2y = (pCurr.y + pts[i + 1].y) / 2;
+            targetCtx.moveTo(mid1x, mid1y);
+            targetCtx.quadraticCurveTo(pCurr.x, pCurr.y, mid2x, mid2y);
+          } else {
+            targetCtx.moveTo(pPrev.x, pPrev.y);
+            targetCtx.lineTo(pCurr.x, pCurr.y);
+          }
+          targetCtx.stroke();
+        }
+      }
+
+      if (showSkeleton && f.lms) {
+        const l = f.lms;
+        targetCtx.strokeStyle = "rgba(255, 255, 255, 0.92)";
+        targetCtx.lineWidth = Math.max(1.5, cw * 0.0016);
+
+        for (const [a, b] of CONNECTIONS) {
+          if ((l[a].visibility ?? 1) < 0.25 || (l[b].visibility ?? 1) < 0.25) continue;
+          targetCtx.beginPath();
+          targetCtx.moveTo(l[a].x * cw, l[a].y * ch);
+          targetCtx.lineTo(l[b].x * cw, l[b].y * ch);
+          targetCtx.stroke();
+        }
+
+        targetCtx.fillStyle = "#ffffff";
+        const keyJoints = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+        const jointRadius = Math.max(2.2, cw * 0.0022);
+        for (const j of keyJoints) {
+          if ((l[j].visibility ?? 1) < 0.25) continue;
+          targetCtx.beginPath();
+          targetCtx.arc(l[j].x * cw, l[j].y * ch, jointRadius, 0, Math.PI * 2);
+          targetCtx.fill();
+        }
+
+        const px = ((l[23].x + l[24].x) / 2) * cw;
+        const py = ((l[23].y + l[24].y) / 2) * ch;
+        const r = Math.max(5, cw * 0.005);
+        targetCtx.strokeStyle = "#ffffff";
+        targetCtx.lineWidth = 1.5;
+        targetCtx.beginPath();
+        targetCtx.arc(px, py, r, 0, Math.PI * 2);
+        targetCtx.moveTo(px - r * 1.5, py); targetCtx.lineTo(px + r * 1.5, py);
+        targetCtx.moveTo(px, py - r * 1.5); targetCtx.lineTo(px, py + r * 1.5);
+        targetCtx.stroke();
+      }
+
+      if (showHud) {
+        drawHudOnCanvas(targetCtx, cw, ch);
+      }
+
+      if (targetCtx === ctx) {
+        frameInfo.textContent = `影格 ${idx} / ${analyzedFrames.length - 1}（${f.timeSec.toFixed(2)} 秒）`;
+      }
+    }
+
+    function seekAndRender(idx) {
+      const f = analyzedFrames[idx];
+      if (!f) return;
+      procVideo.onseeked = () => {
+        if (!isPlaying && !isExporting) drawOverlay(idx);
+      };
+      procVideo.currentTime = f.timeSec;
+    }
+
+    function stepFrame(delta) {
+      if (!analyzedFrames.length || isExporting) return;
+      stopPlayback();
+      currentIdx = Math.max(0, Math.min(analyzedFrames.length - 1, currentIdx + delta));
+      scrubber.value = currentIdx;
+      seekAndRender(currentIdx);
+    }
+
+    btnPrevFrame.addEventListener("click", () => stepFrame(-1));
+    btnNextFrame.addEventListener("click", () => stepFrame(1));
+
+    function stopPlayback() {
+      isPlaying = false;
+      btnPlay.textContent = "▶";
+      procVideo.pause();
+      if (playRaf) cancelAnimationFrame(playRaf);
+    }
+
+    chkLiveSkeleton.addEventListener("change", () => {
+      if (!isPlaying && analyzedFrames.length) drawOverlay(currentIdx);
+    });
+    chkLiveTrajectory.addEventListener("change", () => {
+      if (!isPlaying && analyzedFrames.length) drawOverlay(currentIdx);
+    });
+
+    speedSelect.addEventListener("change", () => {
+      playbackSpeed = parseFloat(speedSelect.value) || 0.5;
+      if (isPlaying) {
+        try { procVideo.playbackRate = Math.max(0.25, playbackSpeed); } catch (e) {}
+      }
+    });
+
+    btnPlay.addEventListener("click", () => {
+      if (!analyzedFrames.length || isExporting) return;
+      if (isPlaying) {
+        stopPlayback();
+      } else {
+        isPlaying = true;
+        btnPlay.textContent = "❚❚";
+
+        if (playbackSpeed < 0.25) {
+          let lastTs = performance.now();
+          let virtualTime = analyzedFrames[currentIdx]?.timeSec || 0;
+          const totalDur = analyzedFrames[analyzedFrames.length - 1]?.timeSec || 1;
+
+          const slowLoop = (now) => {
+            if (!isPlaying) return;
+            const dtSec = (now - lastTs) / 1000;
+            lastTs = now;
+            virtualTime += dtSec * playbackSpeed;
+            if (virtualTime >= totalDur) virtualTime = 0;
+
+            const idx = Math.min(analyzedFrames.length - 1, Math.max(0, Math.round(virtualTime * sampleFps)));
+            if (idx !== currentIdx) {
+              currentIdx = idx;
+              scrubber.value = idx;
+              procVideo.currentTime = analyzedFrames[idx].timeSec;
+            }
+            drawOverlay(currentIdx);
+            playRaf = requestAnimationFrame(slowLoop);
+          };
+          playRaf = requestAnimationFrame(slowLoop);
+        } else {
+          procVideo.playbackRate = playbackSpeed;
+          if (currentIdx >= analyzedFrames.length - 1) {
+            currentIdx = 0;
+            procVideo.currentTime = 0;
+          }
+          procVideo.play();
+
+          const syncLoop = () => {
+            if (!isPlaying) return;
+            const t = procVideo.currentTime;
+            const idx = Math.min(analyzedFrames.length - 1, Math.max(0, Math.round(t * sampleFps)));
+            currentIdx = idx;
+            scrubber.value = idx;
+            drawOverlay(idx);
+
+            if (procVideo.ended || idx >= analyzedFrames.length - 1) {
+              procVideo.currentTime = 0;
+              procVideo.play();
+            }
+            playRaf = requestAnimationFrame(syncLoop);
+          };
+          playRaf = requestAnimationFrame(syncLoop);
+        }
+      }
+    });
+
+    scrubber.addEventListener("input", () => {
+      stopPlayback();
+      currentIdx = parseInt(scrubber.value, 10);
+      seekAndRender(currentIdx);
+    });
+
+    // ====== 下載分析影片流程（標準非分段 MP4） ======
+    btnOpenExport.addEventListener("click", () => {
+      if (!analyzedFrames.length) return;
+      stopPlayback();
+      expSkeleton.checked = chkLiveSkeleton.checked;
+      expTrajectory.checked = chkLiveTrajectory.checked;
+      expSpeed.value = String(playbackSpeed);
+      downloadFallback.style.display = "none";
+      downloadFallback.innerHTML = "";
+      exportModal.style.display = "flex";
+    });
+
+    btnCloseExport.addEventListener("click", () => {
+      if (!isExporting) exportModal.style.display = "none";
+    });
+
+    btnStartExport.addEventListener("click", async () => {
+      if (!analyzedFrames.length || isExporting) return;
+
+      const opts = {
+        showSkeleton: expSkeleton.checked,
+        showTrajectory: expTrajectory.checked,
+        showHud: expHud.checked
+      };
+      const rate = parseFloat(expSpeed.value) || 0.5;
+
+      isExporting = true;
+      cancelTaskFlag = false;
+      exportModal.style.display = "none";
+      showLoading("正在匯出分析影片...", `倍率 ${rate}x｜準備錄製中`, 2, "取消匯出");
+
+      const expCanvas = document.createElement("canvas");
+      expCanvas.width = canvas.width;
+      expCanvas.height = canvas.height;
+      const expCtx = expCanvas.getContext("2d");
+
+      const mime = pickMime();
+      const expStream = expCanvas.captureStream(30);
+      let recorder;
+      try {
+        recorder = mime
+          ? new MediaRecorder(expStream, { mimeType: mime, videoBitsPerSecond: 12_000_000 })
+          : new MediaRecorder(expStream, { videoBitsPerSecond: 12_000_000 });
+      } catch (e) {
+        isExporting = false;
+        hideLoading();
+        alert(`此瀏覽器不支援畫布錄影匯出：${e.message}`);
+        return;
+      }
+
+      const expChunks = [];
+      recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) expChunks.push(e.data); };
+
+      const finishedPromise = new Promise((resolve) => {
+        recorder.onstop = () => resolve();
+      });
+
+      const totalDur = analyzedFrames[analyzedFrames.length - 1].timeSec || procVideo.duration || 1;
+      procVideo.pause();
+      if (Math.abs(procVideo.currentTime - 0) > 0.002) {
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, 300);
+          procVideo.onseeked = () => { clearTimeout(timer); resolve(); };
+          procVideo.currentTime = 0;
+        });
+      }
+
+      drawOverlay(0, opts, expCtx);
+      recorder.start();
+
+      const startWall = performance.now();
+      let lastDrawnIdx = -1;
+
+      if (rate >= 0.25) {
+        procVideo.playbackRate = rate;
+        await procVideo.play();
+
+        await new Promise((resolve) => {
+          const tick = () => {
+            if (cancelTaskFlag || procVideo.ended) {
+              procVideo.pause();
+              resolve();
+              return;
+            }
+            const t = procVideo.currentTime;
+            const idx = Math.min(analyzedFrames.length - 1, Math.max(0, Math.round(t * sampleFps)));
+            drawOverlay(idx, opts, expCtx);
+
+            const pct = Math.min(99, Math.round((t / totalDur) * 100));
+            showLoading("正在匯出分析影片...", `倍率 ${rate}x｜進度 ${pct}%`, pct, "取消匯出");
+
+            if (idx >= analyzedFrames.length - 1 && t >= totalDur - 0.02) {
+              procVideo.pause();
+              resolve();
+              return;
+            }
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        });
+      } else {
+        await new Promise((resolve) => {
+          const tick = (now) => {
+            if (cancelTaskFlag) {
+              resolve();
+              return;
+            }
+            const elapsedSec = (now - startWall) / 1000;
+            const targetVideoTime = elapsedSec * rate;
+
+            if (targetVideoTime >= totalDur) {
+              drawOverlay(analyzedFrames.length - 1, opts, expCtx);
+              resolve();
+              return;
+            }
+
+            const idx = Math.min(analyzedFrames.length - 1, Math.max(0, Math.round(targetVideoTime * sampleFps)));
+            if (idx !== lastDrawnIdx) {
+              lastDrawnIdx = idx;
+              procVideo.currentTime = analyzedFrames[idx].timeSec;
+            }
+            drawOverlay(idx, opts, expCtx);
+
+            const pct = Math.min(99, Math.round((targetVideoTime / totalDur) * 100));
+            showLoading("正在匯出分析影片...", `倍率 ${rate}x（逐格慢動作）｜進度 ${pct}%`, pct, "取消匯出");
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        });
+      }
+
+      if (recorder.state !== "inactive") recorder.stop();
+      await finishedPromise;
+      expStream.getTracks().forEach(t => t.stop());
+
+      isExporting = false;
+      hideLoading();
+
+      seekAndRender(currentIdx);
+
+      if (cancelTaskFlag || !expChunks.length) return;
+
+      const blobType = recorder.mimeType || "video/mp4";
+      const ext = blobType.includes("mp4") ? "mp4" : "webm";
+      const blob = new Blob(expChunks, { type: blobType });
+      const dlUrl = URL.createObjectURL(blob);
+      const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+      const filename = `pitch_ai_${rate}x_${ts}.${ext}`;
+
+      const a = document.createElement("a");
+      a.href = dlUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
+      downloadFallback.innerHTML =
+        `匯出完成！若手機未自動開始下載，請點此：<br>` +
+        `<a href="${dlUrl}" download="${filename}">手動下載 ${filename}</a>`;
+      downloadFallback.style.display = "block";
+      exportModal.style.display = "flex";
+    });
+  </script>
+</body>
+</html>
