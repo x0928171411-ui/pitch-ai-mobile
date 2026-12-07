@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>投球 AI 分析 - 3D 動力鏈與連續軌跡版</title>
+  <title>投球 AI 分析 - 3D 動力鏈與 60FPS 完整版</title>
   <style>
     :root {
       --glass: rgba(140, 148, 158, 0.65);
@@ -801,9 +801,12 @@
       recDock.style.display = "flex";
 
       const attempts = [
-        { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 240 } },
-        { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 120 } },
-        { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } },
+        // 1. 優先強制要求 1080p @ 60fps
+        { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { min: 55, ideal: 60 } },
+        // 2. 若 1080p 不支援 60fps，降為 720p @ 60fps（iOS 網頁最容易成功的 60fps 規格）
+        { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { min: 55, ideal: 60 } },
+        // 3. 最後退回一般預設解析度與幀率
+        { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
         { facingMode: { ideal: "environment" } }
       ];
 
@@ -821,10 +824,22 @@
         return;
       }
 
+      // 針對 iOS Safari 補做一次幀率鎖定（若硬體支援則拉到最高 60fps）
+      const track = stream.getVideoTracks()[0];
+      if (track.getCapabilities) {
+        const caps = track.getCapabilities();
+        if (caps.frameRate && caps.frameRate.max >= 55) {
+          try {
+            await track.applyConstraints({ frameRate: { ideal: 60, max: 60 } });
+          } catch (e) {}
+        }
+      }
+
       camPreview.srcObject = stream;
       await camPreview.play();
-      const s = stream.getVideoTracks()[0].getSettings();
-      specPill.textContent = `${s.width || "?"}×${s.height || "?"} @ ${Math.round(s.frameRate || 30)}fps`;
+      const s = track.getSettings();
+      const actualFps = Math.round(s.frameRate || 30);
+      specPill.textContent = `${s.width || "?"}×${s.height || "?"} @ ${actualFps}fps`;
       btnShutter.disabled = false;
     }
 
@@ -1194,7 +1209,7 @@
 
       keyframes = { KL: klIdx, FS: fsIdx, MER: merIdx, REL: relIdx };
 
-// 找出放球點後「第一個」手腕最低點（一過底部開始反彈上揚就立刻截斷）
+      // 找出放球點後「第一個」手腕最低點（一過底部開始反彈上揚就立刻截斷）
       const ftSearchEnd = Math.min(maxIdx, relIdx + Math.round(0.4 * sampleFps));
       const relY = analyzedFrames[relIdx]?.wristPt?.y ?? 0;
       let lowestY = relY;
@@ -1210,7 +1225,7 @@
           riseCount = 0;
         } else if (lowestY - relY > medianPx * 0.08 && pt.y < lowestY - medianPx * 0.01) {
           riseCount++;
-          if (riseCount >= 2) break; // 確認手腕已過最低點並開始回彈，立刻停止
+          if (riseCount >= 2) break;
         }
       }
       trajectoryEndIdx = lowestIdx;
@@ -1497,7 +1512,7 @@
 
       if (showTrajectory) {
         const pts = [];
-        // 從「抬腳」那一格才開始繪製軌跡，並於手腕最低點停止
+        // 從「抬腳」那一格才開始繪製軌跡，並於第一個手腕最低點停止
         const drawStart = keyframes.KL ?? 0;
         const drawLimit = Math.min(idx, trajectoryEndIdx);
         for (let i = drawStart; i <= drawLimit; i++) {
@@ -1510,7 +1525,6 @@
           }
         }
 
-        // 放寬繪圖連續門檻，避免短暫遮擋造成軌跡斷線
         const maxGap = Math.max(15, Math.round(sampleFps * 0.4));
         targetCtx.lineWidth = Math.max(2, cw * 0.0024);
         targetCtx.lineCap = "round";
