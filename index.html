@@ -2,10 +2,10 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>投球 AI 分析 - 3D 動力鏈穩定版 v2.5</title>
+  <title>投球 AI 分析 - 3D 動力鏈穩定版 v2.6</title>
   <style>
     :root {
       --glass: rgba(140, 148, 158, 0.65);
@@ -19,7 +19,8 @@
       margin: 0;
       padding: 0;
       width: 100%;
-      height: 100%;
+      height: 100vh;
+      height: 100dvh;
       background: #000;
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
@@ -30,10 +31,12 @@
       position: relative;
       width: 100vw;
       height: 100vh;
+      height: 100dvh;
       background: #000;
       display: flex;
       align-items: center;
       justify-content: center;
+      overflow: hidden;
     }
     video#camPreview, canvas#analysisCanvas {
       position: absolute;
@@ -56,30 +59,37 @@
       z-index: 1;
     }
 
+    /* 上方工具列：單行可左右滑動，避免折行遮擋右側數據面板與壓縮垂直空間 */
     .topbar {
       position: absolute;
-      top: 10px;
-      left: 12px;
-      right: 12px;
-      z-index: 20;
+      top: max(8px, env(safe-area-inset-top));
+      left: max(10px, env(safe-area-inset-left));
+      right: max(10px, env(safe-area-inset-right));
+      z-index: 25;
       display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
+      flex-wrap: nowrap;
+      gap: 6px;
       align-items: center;
-      pointer-events: none;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+      pointer-events: auto;
     }
-    .topbar > * { pointer-events: auto; }
+    .topbar::-webkit-scrollbar { display: none; }
+    .topbar > * { flex-shrink: 0; }
+
     .pill {
-      background: rgba(15, 23, 42, 0.82);
+      background: rgba(15, 23, 42, 0.85);
       border: 1px solid var(--glass-border);
       color: #fff;
-      padding: 7px 11px;
+      padding: 6px 10px;
       border-radius: 999px;
       font-size: 12px;
       font-weight: 600;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       backdrop-filter: blur(8px);
     }
     .pill select, .pill input {
@@ -90,17 +100,17 @@
       font-size: 12px;
       outline: none;
     }
-    .pill input[type="number"] { width: 46px; text-align: center; }
+    .pill input[type="number"] { width: 42px; text-align: center; }
 
     button.btn {
       border: none;
       border-radius: 999px;
-      padding: 8px 14px;
-      font-size: 13px;
+      padding: 7px 12px;
+      font-size: 12px;
       font-weight: 700;
       cursor: pointer;
       color: #fff;
-      background: rgba(30, 41, 59, 0.88);
+      background: rgba(30, 41, 59, 0.9);
       border: 1px solid var(--glass-border);
       backdrop-filter: blur(8px);
     }
@@ -113,30 +123,30 @@
     /* 右側中文數據面板 */
     .hud-right {
       position: absolute;
-      top: 58px;
-      right: 12px;
+      top: calc(max(8px, env(safe-area-inset-top)) + 44px);
+      right: max(10px, env(safe-area-inset-right));
       z-index: 15;
-      width: 224px;
+      width: 216px;
       display: none;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
       pointer-events: none;
     }
     .hud-card {
       background: var(--glass);
       border: 1px solid var(--glass-border);
       border-radius: 10px;
-      padding: 8px 10px;
+      padding: 7px 9px;
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
       box-shadow: 0 4px 16px rgba(0,0,0,0.35);
     }
     .hud-title {
-      font-size: 12px;
+      font-size: 11px;
       letter-spacing: 0.5px;
       text-align: center;
       color: #ffffff;
-      margin-bottom: 6px;
+      margin-bottom: 5px;
       font-weight: 800;
     }
     .ks-row {
@@ -144,7 +154,7 @@
       align-items: center;
       justify-content: space-between;
       font-size: 12px;
-      margin: 4px 0;
+      margin: 3px 0;
     }
     .ks-left {
       display: flex;
@@ -153,12 +163,12 @@
       font-weight: 700;
     }
     .ks-badge {
-      width: 18px;
-      height: 18px;
+      width: 17px;
+      height: 17px;
       border-radius: 50%;
       background: #2563eb;
       color: #fff;
-      font-size: 11px;
+      font-size: 10px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -168,17 +178,17 @@
     .ks-right {
       display: flex;
       align-items: baseline;
-      gap: 5px;
+      gap: 4px;
       font-variant-numeric: tabular-nums;
     }
     .ks-val { font-weight: 700; color: #f8fafc; }
     .ks-ms { font-size: 10px; color: #e2e8f0; opacity: 0.9; }
     .ks-diag {
-      margin-top: 6px;
-      padding-top: 6px;
+      margin-top: 5px;
+      padding-top: 5px;
       border-top: 1px solid rgba(255,255,255,0.22);
-      font-size: 11px;
-      line-height: 1.35;
+      font-size: 10px;
+      line-height: 1.3;
       font-weight: 700;
       color: #fef08a;
       text-align: center;
@@ -188,28 +198,28 @@
     .metrics-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 8px;
+      gap: 6px;
     }
     .m-card {
       background: var(--glass);
       border: 1px solid var(--glass-border);
       border-radius: 10px;
-      padding: 8px 6px;
+      padding: 6px 5px;
       text-align: center;
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
     }
     .m-label {
-      font-size: 11px;
-      line-height: 1.25;
+      font-size: 10px;
+      line-height: 1.2;
       color: rgba(255,255,255,0.95);
       font-weight: 700;
     }
     .m-num {
-      font-size: 22px;
+      font-size: 20px;
       font-weight: 800;
       margin: 2px 0 0;
-      line-height: 1.15;
+      line-height: 1.1;
       font-variant-numeric: tabular-nums;
     }
     .m-unit {
@@ -218,45 +228,46 @@
       font-weight: 700;
     }
 
-    /* 底部進度條與手動校準列 */
+    /* 底部進度條與手動校準列：貼齊真實可視底部 (100dvh + safe-area) */
     .bottom-bar {
       position: absolute;
-      left: 14px;
-      right: 14px;
-      bottom: 10px;
-      z-index: 20;
+      left: max(10px, env(safe-area-inset-left));
+      right: max(10px, env(safe-area-inset-right));
+      bottom: max(8px, env(safe-area-inset-bottom));
+      z-index: 25;
       display: none;
       flex-direction: column;
-      gap: 7px;
-      background: rgba(2, 6, 23, 0.58);
-      padding: 8px 10px;
+      gap: 6px;
+      background: rgba(2, 6, 23, 0.74);
+      padding: 7px 9px;
       border-radius: 12px;
-      backdrop-filter: blur(8px);
-      border: 1px solid rgba(255,255,255,0.14);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.18);
     }
     .scrubber-row {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
     }
     .play-btn {
-      width: 38px;
-      height: 38px;
+      width: 34px;
+      height: 34px;
       border-radius: 50%;
       border: none;
       background: rgba(255,255,255,0.92);
       color: #0f172a;
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 900;
       cursor: pointer;
       flex-shrink: 0;
     }
     .step-btn {
-      height: 32px;
-      padding: 0 9px;
+      height: 30px;
+      padding: 0 8px;
       border-radius: 8px;
       border: 1px solid rgba(255,255,255,0.35);
-      background: rgba(15, 23, 42, 0.85);
+      background: rgba(15, 23, 42, 0.88);
       color: #fff;
       font-size: 12px;
       font-weight: 800;
@@ -269,7 +280,7 @@
       flex: 1;
       display: flex;
       align-items: center;
-      height: 24px;
+      height: 22px;
     }
     input[type="range"]#scrubber {
       width: 100%;
@@ -293,49 +304,51 @@
       position: absolute;
       top: 2px;
       width: 4px;
-      height: 20px;
+      height: 18px;
       border-radius: 2px;
       transform: translateX(-50%);
       opacity: 0.9;
     }
     .speed-select {
-      background: rgba(15, 23, 42, 0.85);
+      background: rgba(15, 23, 42, 0.88);
       border: 1px solid rgba(255,255,255,0.45);
       color: #fff;
       border-radius: 8px;
-      padding: 6px 8px;
-      font-size: 13px;
+      padding: 5px 6px;
+      font-size: 12px;
       font-weight: 800;
       cursor: pointer;
       outline: none;
+      flex-shrink: 0;
     }
     .kf-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      font-size: 12px;
+      gap: 6px;
+      font-size: 11px;
       flex-wrap: wrap;
     }
     .toggle-group {
       display: flex;
-      gap: 6px;
+      gap: 5px;
       align-items: center;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
     }
     .toggle-chip {
-      background: rgba(15, 23, 42, 0.82);
+      background: rgba(15, 23, 42, 0.85);
       border: 1px solid rgba(255,255,255,0.28);
       color: #e2e8f0;
       border-radius: 999px;
-      padding: 4px 10px;
+      padding: 3px 8px;
       font-size: 11px;
       font-weight: 700;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
       cursor: pointer;
       user-select: none;
+      white-space: nowrap;
     }
     .toggle-chip input {
       accent-color: #38bdf8;
@@ -343,17 +356,24 @@
     }
     .kf-buttons {
       display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
+      gap: 5px;
+      flex-wrap: nowrap;
       align-items: center;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
     }
+    .kf-buttons::-webkit-scrollbar { display: none; }
+
     .kf-group {
       display: inline-flex;
       align-items: stretch;
+      justify-content: space-between;
       border-radius: 999px;
       overflow: hidden;
       border: 1px solid rgba(56, 189, 248, 0.7);
-      background: rgba(15, 23, 42, 0.88);
+      background: rgba(15, 23, 42, 0.9);
+      flex-shrink: 0;
     }
     .kf-group.mer { border-color: rgba(239, 68, 68, 0.85); }
     .kf-group.rel { border-color: rgba(255, 255, 255, 0.85); }
@@ -361,13 +381,14 @@
       background: transparent;
       border: none;
       color: #e0f2fe;
-      padding: 4px 8px;
+      padding: 4px 7px;
       font-size: 11px;
       font-weight: 700;
       cursor: pointer;
+      white-space: nowrap;
     }
     .kf-set {
-      background: rgba(56, 189, 248, 0.22);
+      background: rgba(56, 189, 248, 0.24);
       border: none;
       border-left: 1px solid rgba(255,255,255,0.2);
       color: #7dd3fc;
@@ -375,14 +396,95 @@
       font-size: 10px;
       font-weight: 800;
       cursor: pointer;
+      white-space: nowrap;
     }
     .kf-group.mer .kf-set { background: rgba(239, 68, 68, 0.25); color: #fca5a5; }
     .kf-group.rel .kf-set { background: rgba(255, 255, 255, 0.18); color: #ffffff; }
     .kf-set:active { filter: brightness(1.4); }
 
+    /* 手機直屏（Portrait）：4 組影格按鈕採 2×2 整齊網格，完全免滑動且不被底部工具列遮擋 */
+    @media (max-width: 640px) and (orientation: portrait) {
+      .hud-right {
+        width: 186px;
+      }
+      .kf-row {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .toggle-group {
+        justify-content: space-between;
+      }
+      .kf-buttons {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 5px;
+        width: 100%;
+        overflow: visible;
+      }
+      .kf-group {
+        width: 100%;
+      }
+      .kf-chip {
+        flex: 1;
+        text-align: left;
+      }
+    }
+
+    /* 手機橫屏（Landscape）：壓縮上下控制列高度，確保在 Safari 橫屏分頁列開啟時仍完整可點 */
+    @media (max-height: 500px) {
+      .topbar {
+        top: 4px;
+        gap: 5px;
+      }
+      .pill {
+        padding: 4px 8px;
+        font-size: 11px;
+      }
+      button.btn {
+        padding: 5px 10px;
+        font-size: 11px;
+      }
+      .hud-right {
+        top: 38px;
+        width: 204px;
+        transform: scale(0.8);
+        transform-origin: top right;
+      }
+      .bottom-bar {
+        bottom: max(4px, env(safe-area-inset-bottom));
+        padding: 4px 8px;
+        gap: 4px;
+      }
+      .play-btn {
+        width: 28px;
+        height: 28px;
+        font-size: 12px;
+      }
+      .step-btn {
+        height: 26px;
+        padding: 0 7px;
+        font-size: 11px;
+      }
+      .speed-select {
+        padding: 3px 5px;
+        font-size: 11px;
+      }
+      .kf-row {
+        flex-wrap: nowrap;
+      }
+      .kf-chip {
+        padding: 3px 6px;
+        font-size: 10px;
+      }
+      .kf-set {
+        padding: 3px 6px;
+        font-size: 10px;
+      }
+    }
+
     .rec-dock {
       position: absolute;
-      bottom: 22px;
+      bottom: max(18px, env(safe-area-inset-bottom));
       left: 50%;
       transform: translateX(-50%);
       z-index: 20;
@@ -519,7 +621,7 @@
     <canvas id="analysisCanvas"></canvas>
 
     <div class="topbar">
-      <span class="pill" style="color:#fde047;">v2.5</span>
+      <span class="pill" style="color:#fde047;">v2.6</span>
       <div class="pill">
         慣用手
         <select id="armSelect">
@@ -978,7 +1080,6 @@
         const sizeMb = (source.size / (1024 * 1024)).toFixed(1);
         showLoading("讀取影片中...", `正在準備 iPhone 影片 (${sizeMb} MB)...`, 5);
 
-        // 釋放舊的 Blob URL 並直接沿用固定播放器，避免失去 iOS 媒體解碼授權
         procVideo.pause();
         procVideo.onseeked = null;
         if (currentObjectUrl) {
@@ -986,7 +1087,6 @@
         }
         currentObjectUrl = URL.createObjectURL(source);
 
-        // iPhone 120fps HEVC 影片在背景轉檔常需 4~8 秒，給予充足時間並在逾時時自動重試一次
         try {
           await waitVideoMetadata(procVideo, currentObjectUrl, 7000);
         } catch (firstErr) {
@@ -995,7 +1095,6 @@
           await waitVideoMetadata(procVideo, currentObjectUrl, 10000);
         }
 
-        // 預熱喚醒硬體影片解碼器，讓後續逐格跳轉瞬間完成
         try {
           await procVideo.play();
           procVideo.pause();
@@ -1015,7 +1114,6 @@
         lastCw = cw;
         lastCh = ch;
 
-        // AI 骨架推論畫布最佳化為 640px 純 GPU 畫布，大幅提升手機速度
         const dScale = Math.min(1, 640 / Math.max(vw, vh));
         const dw = Math.round(vw * dScale);
         const dh = Math.round(vh * dScale);
