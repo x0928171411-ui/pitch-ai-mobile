@@ -1341,20 +1341,8 @@
     </div>
   </div>
 
-  <!-- Video Export Preview Modal -->
-  <div id="videoModal" class="modal-backdrop">
-    <div class="modal-card">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span style="font-size:14px; font-weight:700;">分析影片已匯出</span>
-        <button id="btnCloseVideo" class="pill pill-btn" style="height:26px;">關閉</button>
-      </div>
-      <video id="videoPreview" controls playsinline webkit-playsinline></video>
-      <a id="videoDownloadLink" class="btn-export-png" style="text-decoration:none;" download="PitchLab-v3.3.mp4">儲存影片</a>
-    </div>
-  </div>
-
-  <input id="fileInput" type="file" accept="video/*" style="display:none;">
-  <input id="nativeCamInput" type="file" accept="video/*" capture="environment" style="display:none;">
+  <input id="fileInput" type="file" accept="video/*" style="position:fixed;left:-9999px;width:1px;height:1px;opacity:0;">
+  <input id="nativeCamInput" type="file" accept="video/*" capture="environment" style="position:fixed;left:-9999px;width:1px;height:1px;opacity:0;">
   <div id="toast" class="toast"></div>
 
   <script>
@@ -2142,6 +2130,13 @@
         seg(p(LM.R_ELB), p(LM.R_WRI), Math.max(5, h * 0.017));
 
         // Subtle head silhouette
+        const head = p(LM.NOSE);
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
+        ctx.beginPath();
+        ctx.arc(head[0], head[1], Math.max(8, h * 0.036), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       // Draw Skeleton (NO center spine line, NO hip center circle) + 100% Synced 3-Color Wrist Trajectory
       function drawVideoOverlays(ctx, w, h, frameIdx, forceBoth = false) {
         const poses = state.poses;
