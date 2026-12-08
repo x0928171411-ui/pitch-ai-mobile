@@ -1,2126 +1,3154 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>投球 AI 分析 - 3D 動力鏈穩定版 v2.7</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="PitchLab v3.3">
+  <title>PitchLab Pro v3.3 — 投手動作生物力學分析</title>
   <style>
+    /* ==========================================================================
+       PITCHLAB PRO v3.2 — MINIMALIST DARK DESIGN TOKENS (iPhone Safari Ready)
+       ========================================================================== */
     :root {
-      --glass: rgba(140, 148, 158, 0.65);
-      --glass-border: rgba(255, 255, 255, 0.28);
-      --accent: #38bdf8;
-      --danger: #ef4444;
-      --text: #ffffff;
+      --bg-base: #080a0f;
+      --bg-card: #11151d;
+      --bg-card-alt: #161b26;
+      --bg-pill: rgba(17, 21, 29, 0.84);
+      --border-subtle: #232a38;
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --text-main: #f1f5f9;
+      --text-dim: #94a3b8;
+      --text-muted: #64748b;
+
+      /* Restrained functional colors */
+      --phase-lift: #38bdf8;
+      --phase-foot: #f59e0b;
+      --phase-yellow: #facc15;
+      --phase-red: #ef4444;
+      --phase-purple: #a855f7;
+      --phase-rel: #e2e8f0;
+
+      /* Joint waveform palette */
+      --c-elbow: #38bdf8;
+      --c-shoulder: #34d399;
+      --c-knee: #fbbf24;
+      --c-trunk: #fb7185;
+
+      /* Status colors */
+      --ok-bg: rgba(52, 211, 153, 0.14);
+      --ok-fg: #34d399;
+      --warn-bg: rgba(251, 191, 36, 0.14);
+      --warn-fg: #fbbf24;
+      --bad-bg: rgba(239, 68, 68, 0.16);
+      --bad-fg: #f87171;
+
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Noto Sans TC", sans-serif;
     }
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
     html, body {
       margin: 0;
       padding: 0;
       width: 100%;
-      height: 100vh;
-      height: 100dvh;
+      min-height: 100dvh;
+      background: var(--bg-base);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    input, select, button {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ==========================================================================
+       VERTICAL SCROLLABLE MOBILE-FIRST LAYOUT
+       ========================================================================== */
+    .app-shell {
+      width: 100%;
+      max-width: 980px;
+      margin: 0 auto;
+      padding-top: var(--safe-top);
+      padding-bottom: calc(28px + var(--safe-bottom));
+      padding-left: var(--safe-left);
+      padding-right: var(--safe-right);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* ==========================================================================
+       1. TOP SECTION — VIDEO ANALYSIS STAGE
+       ========================================================================== */
+    .stage-wrap {
+      position: relative;
+      width: 100%;
+      height: 54vh;
+      min-height: 300px;
+      max-height: 62vh;
       background: #000;
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      border-bottom: 1px solid var(--border-subtle);
       overflow: hidden;
     }
 
-    .stage {
-      position: relative;
-      width: 100vw;
-      height: 100vh;
-      height: 100dvh;
-      background: #000;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
+    @media (min-width: 768px) {
+      .stage-wrap {
+        height: 60vh;
+        border: 1px solid var(--border-subtle);
+        border-radius: 14px;
+        margin-top: 8px;
+      }
     }
-    video#camPreview, canvas#analysisCanvas {
-      position: absolute;
-      inset: 0;
+
+    #analysisVideo {
       width: 100%;
       height: 100%;
       object-fit: contain;
-    }
-    #analysisCanvas { display: none; }
-
-    /* 固定單一 1px 前景透明播放器，維持 iOS WebKit 硬體解碼權限 */
-    video#procVideo {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 1px;
-      height: 1px;
-      opacity: 0.01;
-      pointer-events: none;
-      z-index: 1;
+      display: block;
+      background: #000;
     }
 
-    /* 上方工具列：固定上下兩排呈現，取消橫向捲動 */
-    .topbar {
+    #demoCanvas, #overlayCanvas {
       position: absolute;
-      top: max(8px, env(safe-area-inset-top));
-      left: max(10px, env(safe-area-inset-left));
-      right: max(10px, env(safe-area-inset-right));
-      z-index: 25;
+      pointer-events: none;
+    }
+    #demoCanvas { z-index: 2; display: none; }
+    #overlayCanvas { z-index: 5; }
+
+    /* Top-Left Compact Translucent HUD Pills (2 Rows) */
+    .top-hud {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      right: 8px;
+      z-index: 15;
       display: flex;
       flex-direction: column;
       gap: 6px;
       pointer-events: none;
     }
-    .topbar-row {
+
+    .hud-row {
       display: flex;
       flex-wrap: wrap;
-      gap: 5px;
       align-items: center;
+      gap: 5px;
       pointer-events: none;
-    }
-    .topbar-row > * {
-      pointer-events: auto;
-      flex-shrink: 0;
     }
 
     .pill {
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid var(--glass-border);
-      color: #fff;
-      padding: 5px 8px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
+      pointer-events: auto;
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-    }
-    .pill select, .pill input {
-      background: transparent;
-      border: none;
-      color: #7dd3fc;
-      font-weight: 700;
-      font-size: 11px;
-      outline: none;
-    }
-    .pill input[type="number"] { width: 38px; text-align: center; }
-
-    #specPill {
-      max-width: 175px;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 999px;
+      background: var(--bg-pill);
+      border: 1px solid var(--border-strong);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-main);
       white-space: nowrap;
     }
 
-    button.btn {
+    .pill-version {
+      color: #facc15;
+      font-weight: 700;
+    }
+
+    .pill-label {
+      color: var(--text-dim);
+      font-weight: 500;
+    }
+
+    .pill select {
+      background: transparent;
       border: none;
-      border-radius: 999px;
-      padding: 6px 11px;
-      font-size: 12px;
+      outline: none;
+      color: #60a5fa;
+      font-size: 11.5px;
       font-weight: 700;
       cursor: pointer;
-      color: #fff;
-      background: rgba(30, 41, 59, 0.9);
-      border: 1px solid var(--glass-border);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
     }
-    button.btn-primary { background: #0284c7; }
-    button.btn-ok { background: #16a34a; }
-    button.btn-export { background: #7c3aed; }
-    button.btn-danger { background: #dc2626; }
-    button.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .pill select option {
+      background: #11151d;
+      color: #f1f5f9;
+    }
 
-    /* 右側中文數據面板（位於上下兩排工具列下方，可透過底部開關隨時隱藏） */
-    .hud-right {
-      position: absolute;
-      top: calc(max(8px, env(safe-area-inset-top)) + 74px);
-      right: max(10px, env(safe-area-inset-right));
-      z-index: 15;
-      width: 214px;
-      display: none;
-      flex-direction: column;
-      gap: 7px;
+    .pill input[type="number"] {
+      width: 36px;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+      outline: none;
+      color: #60a5fa;
+      font-size: 11.5px;
+      font-weight: 700;
+      text-align: center;
+      padding: 0;
+      -moz-appearance: textfield;
+    }
+    .pill input[type="number"]::-webkit-outer-spin-button,
+    .pill input[type="number"]::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    .pill-btn {
+      cursor: pointer;
+      transition: opacity 0.14s ease, transform 0.1s ease;
+    }
+    .pill-btn:active {
+      transform: scale(0.96);
+      opacity: 0.82;
+    }
+    .pill-btn:disabled {
+      opacity: 0.48;
       pointer-events: none;
     }
-    .hud-card {
-      background: var(--glass);
-      border: 1px solid var(--glass-border);
-      border-radius: 10px;
-      padding: 7px 9px;
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+    .pill-primary {
+      background: #1e293b;
+      border-color: rgba(148, 163, 184, 0.35);
     }
-    .hud-title {
+    .pill-accent {
+      background: #15803d;
+      border-color: rgba(255, 255, 255, 0.18);
+    }
+    .pill-status {
+      color: #cbd5e1;
       font-size: 11px;
-      letter-spacing: 0.5px;
-      text-align: center;
-      color: #ffffff;
-      margin-bottom: 5px;
-      font-weight: 800;
     }
-    .ks-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 12px;
-      margin: 3px 0;
-    }
-    .ks-left {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-weight: 700;
-    }
-    .ks-badge {
-      width: 17px;
-      height: 17px;
-      border-radius: 50%;
-      background: #2563eb;
-      color: #fff;
-      font-size: 10px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 800;
-    }
-    .ks-badge.warn { background: #ea580c; }
-    .ks-right {
-      display: flex;
-      align-items: baseline;
-      gap: 4px;
-      font-variant-numeric: tabular-nums;
-    }
-    .ks-val { font-weight: 700; color: #f8fafc; }
-    .ks-ms { font-size: 10px; color: #e2e8f0; opacity: 0.9; }
-    .ks-diag {
-      margin-top: 5px;
-      padding-top: 5px;
-      border-top: 1px solid rgba(255,255,255,0.22);
-      font-size: 10px;
-      line-height: 1.3;
-      font-weight: 700;
-      color: #fef08a;
-      text-align: center;
-    }
-    .ks-diag.good { color: #bbf7d0; }
 
-    .metrics-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 6px;
-    }
-    .m-card {
-      background: var(--glass);
-      border: 1px solid var(--glass-border);
+    /* Top-Right Live Data Overlay (Hidden by default, toggled via 數據) */
+    .live-data-box {
+      position: absolute;
+      top: 76px;
+      right: 8px;
+      z-index: 14;
+      width: 215px;
+      padding: 9px 11px;
       border-radius: 10px;
-      padding: 6px 5px;
-      text-align: center;
+      background: var(--bg-pill);
+      border: 1px solid var(--border-strong);
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
-    }
-    .m-label {
-      font-size: 10px;
-      line-height: 1.2;
-      color: rgba(255,255,255,0.95);
-      font-weight: 700;
-    }
-    .m-num {
-      font-size: 20px;
-      font-weight: 800;
-      margin: 2px 0 0;
-      line-height: 1.1;
-      font-variant-numeric: tabular-nums;
-    }
-    .m-unit {
-      font-size: 10px;
-      color: rgba(255,255,255,0.88);
-      font-weight: 700;
-    }
-
-    /* 底部進度條與手動校準列 */
-    .bottom-bar {
-      position: absolute;
-      left: max(10px, env(safe-area-inset-left));
-      right: max(10px, env(safe-area-inset-right));
-      bottom: max(8px, env(safe-area-inset-bottom));
-      z-index: 25;
       display: none;
       flex-direction: column;
-      gap: 6px;
-      background: rgba(2, 6, 23, 0.74);
-      padding: 7px 9px;
-      border-radius: 12px;
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      border: 1px solid rgba(255,255,255,0.18);
+      gap: 5px;
     }
-    .scrubber-row {
+    .live-data-box.visible { display: flex; }
+    .live-data-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-dim);
+      border-bottom: 1px solid var(--border-subtle);
+      padding-bottom: 4px;
+    }
+    .live-data-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      gap: 6px;
+    }
+    .live-data-row span:first-child { color: var(--text-dim); }
+    .live-data-row span:last-child { color: var(--text-main); font-weight: 700; }
+
+    /* ==========================================================================
+       2. PLAYBACK & KEYFRAME CONTROL BAR
+       ========================================================================== */
+    .control-bar {
+      margin: 0 10px;
+      padding: 10px 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .ctrl-row-1 {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
     }
+
     .play-btn {
       width: 34px;
       height: 34px;
       border-radius: 50%;
       border: none;
-      background: rgba(255,255,255,0.92);
-      color: #0f172a;
-      font-size: 14px;
-      font-weight: 900;
+      background: #f8fafc;
+      color: #080a0f;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       cursor: pointer;
       flex-shrink: 0;
     }
+    .play-btn:active { transform: scale(0.94); }
+
     .step-btn {
-      height: 30px;
-      padding: 0 8px;
-      border-radius: 8px;
-      border: 1px solid rgba(255,255,255,0.35);
-      background: rgba(15, 23, 42, 0.88);
-      color: #fff;
+      height: 28px;
+      min-width: 32px;
+      padding: 0 7px;
+      border-radius: 7px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card-alt);
+      color: var(--text-main);
       font-size: 12px;
-      font-weight: 800;
+      font-weight: 700;
       cursor: pointer;
       flex-shrink: 0;
     }
-    .step-btn:active { background: #38bdf8; color: #0f172a; }
-    .range-wrap {
-      position: relative;
+    .step-btn:active { background: #232a38; }
+
+    .scrubber-wrap {
       flex: 1;
+      height: 28px;
       display: flex;
       align-items: center;
-      height: 22px;
-    }
-    input[type="range"]#scrubber {
-      width: 100%;
-      accent-color: #ffffff;
-      height: 8px;
-      cursor: pointer;
       position: relative;
-      z-index: 2;
-      margin: 0;
+      cursor: pointer;
+      touch-action: none;
+      min-width: 60px;
     }
-    .kf-markers {
-      position: absolute;
-      left: 8px;
-      right: 8px;
-      top: 0;
-      bottom: 0;
+    .scrubber-rail {
+      position: relative;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: #232a38;
+    }
+    .scrubber-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: #e2e8f0;
       pointer-events: none;
-      z-index: 1;
     }
-    .kf-mark {
+    .scrubber-marks {
       position: absolute;
-      top: 2px;
-      width: 4px;
-      height: 18px;
+      inset: 0;
+      pointer-events: none;
+    }
+    .scrubber-tick {
+      position: absolute;
+      top: -5px;
+      width: 3px;
+      height: 15px;
       border-radius: 2px;
       transform: translateX(-50%);
-      opacity: 0.9;
     }
+    .scrubber-low-dot {
+      position: absolute;
+      top: 50%;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--phase-purple);
+      border: 1.5px solid #080a0f;
+      transform: translate(-50%, -50%);
+    }
+    .scrubber-thumb {
+      position: absolute;
+      top: 50%;
+      left: 0%;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
     .speed-select {
-      background: rgba(15, 23, 42, 0.88);
-      border: 1px solid rgba(255,255,255,0.45);
-      color: #fff;
-      border-radius: 8px;
-      padding: 5px 6px;
+      height: 28px;
+      padding: 0 7px;
+      border-radius: 7px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card-alt);
+      color: var(--text-main);
       font-size: 12px;
-      font-weight: 800;
-      cursor: pointer;
+      font-weight: 700;
       outline: none;
+      cursor: pointer;
       flex-shrink: 0;
     }
-    .kf-row {
+    .speed-select option { background: #11151d; }
+
+    .ctrl-row-2 {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
-      font-size: 11px;
+      gap: 8px;
+    }
+
+    .ctrl-left {
+      display: flex;
+      align-items: center;
       flex-wrap: wrap;
+      gap: 10px;
     }
-    .toggle-group {
-      display: flex;
-      gap: 4px;
-      align-items: center;
-      flex-wrap: nowrap;
-    }
-    #frameInfo {
-      font-variant-numeric: tabular-nums;
+
+    .frame-readout {
+      font-size: 12px;
+      font-weight: 600;
+      color: #cbd5e1;
       white-space: nowrap;
-      margin-right: 2px;
     }
-    .toggle-chips-wrap {
-      display: flex;
-      gap: 4px;
-      align-items: center;
-    }
-    .toggle-chip {
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid rgba(255,255,255,0.28);
-      color: #e2e8f0;
-      border-radius: 999px;
-      padding: 3px 7px;
-      font-size: 11px;
-      font-weight: 700;
+
+    .chk-group {
       display: inline-flex;
       align-items: center;
-      gap: 3px;
+      gap: 10px;
+    }
+
+    .chk-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 12px;
+      font-weight: 600;
       cursor: pointer;
-      user-select: none;
       white-space: nowrap;
     }
-    .toggle-chip input {
-      accent-color: #38bdf8;
+    .chk-label input {
+      width: 14px;
+      height: 14px;
       margin: 0;
+      accent-color: #3b82f6;
+      cursor: pointer;
     }
-    .kf-buttons {
-      display: flex;
-      gap: 5px;
-      flex-wrap: nowrap;
-      align-items: center;
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: none;
-    }
-    .kf-buttons::-webkit-scrollbar { display: none; }
 
     .kf-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .kf-pair {
       display: inline-flex;
-      align-items: stretch;
-      justify-content: space-between;
+      align-items: center;
       border-radius: 999px;
       overflow: hidden;
-      border: 1px solid rgba(56, 189, 248, 0.7);
-      background: rgba(15, 23, 42, 0.9);
-      flex-shrink: 0;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card-alt);
     }
-    .kf-group.mer { border-color: rgba(239, 68, 68, 0.85); }
-    .kf-group.rel { border-color: rgba(255, 255, 255, 0.85); }
-    .kf-chip {
-      background: transparent;
+    .kf-pair.kf-lift { border-color: rgba(56, 189, 248, 0.4); }
+    .kf-pair.kf-foot { border-color: rgba(245, 158, 11, 0.4); }
+    .kf-pair.kf-mer  { border-color: rgba(239, 68, 68, 0.45); }
+    .kf-pair.kf-rel  { border-color: rgba(226, 232, 240, 0.35); }
+
+    .kf-jump {
       border: none;
-      color: #e0f2fe;
-      padding: 4px 7px;
+      background: transparent;
+      color: var(--text-main);
       font-size: 11px;
-      font-weight: 700;
+      font-weight: 600;
+      padding: 4px 8px;
       cursor: pointer;
       white-space: nowrap;
     }
     .kf-set {
-      background: rgba(56, 189, 248, 0.24);
       border: none;
-      border-left: 1px solid rgba(255,255,255,0.2);
-      color: #7dd3fc;
-      padding: 4px 7px;
-      font-size: 10px;
-      font-weight: 800;
+      border-left: 1px solid var(--border-subtle);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 8px;
+      cursor: pointer;
+      white-space: nowrap;
+      color: #f8fafc;
+    }
+    .kf-lift .kf-set { background: rgba(56, 189, 248, 0.22); }
+    .kf-foot .kf-set { background: rgba(245, 158, 11, 0.20); }
+    .kf-mer  .kf-set { background: rgba(239, 68, 68, 0.28); }
+    .kf-rel  .kf-set { background: rgba(226, 232, 240, 0.16); }
+
+    .kf-low-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: rgba(168, 85, 247, 0.14);
+      border: 1px solid rgba(168, 85, 247, 0.38);
+      color: #d8b4fe;
+      font-size: 11px;
+      font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
     }
-    .kf-group.mer .kf-set { background: rgba(239, 68, 68, 0.25); color: #fca5a5; }
-    .kf-group.rel .kf-set { background: rgba(255, 255, 255, 0.18); color: #ffffff; }
-    .kf-set:active { filter: brightness(1.4); }
-
-    /* 手機直屏（Portrait）：4 組影格按鈕採 2×2 整齊網格 */
-    @media (max-width: 640px) and (orientation: portrait) {
-      .hud-right {
-        width: 184px;
-      }
-      .kf-row {
-        flex-direction: column;
-        align-items: stretch;
-      }
-      .toggle-group {
-        justify-content: space-between;
-        width: 100%;
-      }
-      .kf-buttons {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 5px;
-        width: 100%;
-        overflow: visible;
-      }
-      .kf-group {
-        width: 100%;
-      }
-      .kf-chip {
-        flex: 1;
-        text-align: left;
-      }
-    }
-
-    /* 手機橫屏（Landscape）：精簡高度並保持免拖曳兩排 */
-    @media (max-height: 500px) {
-      .topbar {
-        top: 4px;
-        gap: 4px;
-      }
-      .pill {
-        padding: 3px 7px;
-        font-size: 11px;
-      }
-      button.btn {
-        padding: 4px 9px;
-        font-size: 11px;
-      }
-      .hud-right {
-        top: 60px;
-        width: 204px;
-        transform: scale(0.78);
-        transform-origin: top right;
-      }
-      .bottom-bar {
-        bottom: max(4px, env(safe-area-inset-bottom));
-        padding: 4px 8px;
-        gap: 4px;
-      }
-      .play-btn {
-        width: 28px;
-        height: 28px;
-        font-size: 12px;
-      }
-      .step-btn {
-        height: 26px;
-        padding: 0 7px;
-        font-size: 11px;
-      }
-      .speed-select {
-        padding: 3px 5px;
-        font-size: 11px;
-      }
-      .kf-row {
-        flex-wrap: nowrap;
-      }
-      .kf-chip {
-        padding: 3px 6px;
-        font-size: 10px;
-      }
-      .kf-set {
-        padding: 3px 6px;
-        font-size: 10px;
-      }
-    }
-
-    .rec-dock {
-      position: absolute;
-      bottom: max(18px, env(safe-area-inset-bottom));
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 20;
-      display: flex;
-      gap: 12px;
-      align-items: center;
-    }
-    .shutter {
-      width: 64px;
-      height: 64px;
+    .kf-low-dot {
+      width: 6px;
+      height: 6px;
       border-radius: 50%;
-      border: 4px solid #fff;
-      background: var(--danger);
-      cursor: pointer;
-      box-shadow: 0 0 20px rgba(239,68,68,0.6);
-    }
-    .shutter.recording {
-      border-radius: 16px;
-      transform: scale(0.85);
-      animation: pulse 1s infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.7); }
-      50% { box-shadow: 0 0 0 14px rgba(239,68,68,0); }
+      background: var(--phase-purple);
     }
 
-    /* 匯出設定彈窗 */
-    .modal-backdrop {
-      position: absolute;
-      inset: 0;
-      z-index: 40;
-      background: rgba(2, 6, 23, 0.76);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      backdrop-filter: blur(4px);
-    }
-    .modal-card {
-      width: min(360px, 92vw);
-      background: #0f172a;
-      border: 1px solid rgba(255,255,255,0.2);
-      border-radius: 16px;
-      padding: 18px;
-      box-shadow: 0 16px 40px rgba(0,0,0,0.55);
+    /* ==========================================================================
+       3. PITCH AI ANALYTICS TABS SECTION (BELOW PLAYER)
+       ========================================================================== */
+    .analytics-section {
+      margin: 0 10px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 12px;
       display: flex;
       flex-direction: column;
       gap: 12px;
     }
-    .modal-title {
-      margin: 0;
-      font-size: 16px;
-      font-weight: 800;
-      color: #fff;
-    }
-    .opt-row {
+
+    .section-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      font-size: 14px;
-      font-weight: 600;
-      padding: 8px 10px;
-      background: rgba(30, 41, 59, 0.75);
-      border-radius: 10px;
-    }
-    .opt-row input[type="checkbox"] {
-      width: 18px;
-      height: 18px;
-      accent-color: #38bdf8;
-    }
-    .opt-row select {
-      background: #0f172a;
-      color: #7dd3fc;
-      border: 1px solid rgba(255,255,255,0.22);
-      border-radius: 8px;
-      padding: 5px 8px;
-      font-size: 13px;
-      font-weight: 700;
-    }
-    .modal-actions {
-      display: flex;
-      justify-content: flex-end;
       gap: 8px;
-      margin-top: 4px;
-    }
-    .download-fallback {
-      display: none;
-      margin-top: 4px;
-      padding: 10px;
-      border-radius: 10px;
-      background: rgba(22, 163, 74, 0.18);
-      border: 1px solid rgba(34, 197, 94, 0.5);
-      text-align: center;
-      font-size: 13px;
-    }
-    .download-fallback a {
-      color: #86efac;
-      font-weight: 800;
-      text-decoration: underline;
+      flex-wrap: wrap;
     }
 
-    .overlay-loading {
-      position: absolute;
+    .section-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text-main);
+      letter-spacing: 0.02em;
+    }
+
+    .tab-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      background: var(--bg-base);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 3px;
+    }
+
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-dim);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 8px 6px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+      white-space: nowrap;
+    }
+    .tab-btn.active {
+      background: var(--bg-card-alt);
+      color: #ffffff;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+    }
+
+    .tab-panel {
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .tab-panel.active {
+      display: flex;
+    }
+
+    .chart-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+    @media (min-width: 720px) {
+      .chart-grid-2 {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+
+    .chart-card {
+      background: var(--bg-base);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .chart-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .chart-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .chart-meta {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-dim);
+    }
+
+    .chart-canvas-wrap {
+      position: relative;
+      width: 100%;
+      height: 230px;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    .chart-canvas-wrap.tall {
+      height: 260px;
+    }
+    .chart-canvas-wrap canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .legend-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .legend-dot {
+      width: 9px;
+      height: 3px;
+      border-radius: 2px;
+    }
+
+    /* Joint Toggle Chips */
+    .joint-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .joint-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--bg-card-alt);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-dim);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .joint-chip.active {
+      color: var(--text-main);
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+    .joint-chip:not(.active) {
+      opacity: 0.45;
+    }
+    .chip-swatch {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    /* Tab 3: Scorecard & Coach Insights */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    @media (min-width: 680px) {
+      .metrics-grid {
+        grid-template-columns: repeat(4, 1fr);
+      }
+    }
+
+    .metric-card {
+      background: var(--bg-base);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .metric-name {
+      font-size: 11px;
+      color: var(--text-dim);
+      font-weight: 500;
+    }
+    .metric-val-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .metric-val {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+    .metric-tag {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 999px;
+    }
+    .tag-ok { background: var(--ok-bg); color: var(--ok-fg); }
+    .tag-warn { background: var(--warn-bg); color: var(--warn-fg); }
+    .tag-bad { background: var(--bad-bg); color: var(--bad-fg); }
+    .metric-ref {
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }
+
+    .coach-box {
+      background: var(--bg-base);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .coach-box-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+    .coach-list {
+      margin: 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      color: #cbd5e1;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .btn-export-png {
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: #1e293b;
+      color: #ffffff;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .btn-export-png:active {
+      background: #283548;
+      transform: scale(0.99);
+    }
+
+    /* ==========================================================================
+       4. FULL-SCREEN CAMERA RECORDER MODAL (iPhone Safari)
+       ========================================================================== */
+    .modal-full {
+      position: fixed;
       inset: 0;
       z-index: 50;
-      background: rgba(2, 6, 23, 0.88);
+      background: #000;
+      display: none;
+      flex-direction: column;
+    }
+    .modal-full.open { display: flex; }
+
+    #cameraVideo {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .cam-grid {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 6;
+      display: none;
+    }
+    .cam-grid.visible { display: block; }
+    .cam-grid-v {
+      position: absolute;
+      top: 10%;
+      bottom: 16%;
+      left: 32%;
+      width: 1px;
+      background: rgba(255, 255, 255, 0.36);
+    }
+    .cam-grid-stride {
+      position: absolute;
+      top: 16%;
+      bottom: 24%;
+      left: 32%;
+      width: 44%;
+      border-right: 1px dashed rgba(56, 189, 248, 0.55);
+      background: linear-gradient(90deg, rgba(56, 189, 248, 0.04), rgba(56, 189, 248, 0.1));
+    }
+    .cam-grid-h {
+      position: absolute;
+      left: 6%;
+      right: 6%;
+      bottom: 24%;
+      height: 1px;
+      background: rgba(255, 255, 255, 0.32);
+    }
+
+    .cam-top-bar {
+      position: absolute;
+      top: calc(10px + var(--safe-top));
+      left: calc(10px + var(--safe-left));
+      right: calc(10px + var(--safe-right));
+      z-index: 12;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .cam-countdown {
+      position: absolute;
+      inset: 0;
+      z-index: 14;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 84px;
+      font-weight: 800;
+      color: #ffffff;
+      background: rgba(0, 0, 0, 0.35);
+      pointer-events: none;
+    }
+    .cam-countdown.active { display: flex; }
+
+    .cam-rec-badge {
+      position: absolute;
+      top: calc(52px + var(--safe-top));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 12;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(220, 38, 38, 0.9);
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+    .cam-rec-badge.active { display: inline-flex; }
+    .rec-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #fff;
+      animation: blink 1s infinite;
+    }
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+
+    .cam-bottom-bar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: calc(22px + var(--safe-bottom));
+      z-index: 12;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    .ios-shutter {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      border: 4px solid #ffffff;
+      background: transparent;
+      padding: 5px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .ios-shutter-inner {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: #ef4444;
+      transition: all 0.16s ease;
+    }
+    .ios-shutter.recording .ios-shutter-inner {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+    }
+
+    .cam-fallback {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      background: rgba(8, 10, 15, 0.94);
       display: none;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 12px;
+      gap: 10px;
+      padding: 24px;
       text-align: center;
-      padding: 20px;
     }
-    .progress-bar {
-      width: min(320px, 80vw);
-      height: 10px;
-      background: #1e293b;
+    .cam-fallback.visible { display: flex; }
+
+    /* ==========================================================================
+       5. PREVIEW MODALS (PNG CARD & VIDEO EXPORT) + TOAST
+       ========================================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      background: rgba(0, 0, 0, 0.86);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: calc(14px + var(--safe-top)) 14px calc(14px + var(--safe-bottom));
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal-card {
+      width: 100%;
+      max-width: 460px;
+      max-height: 88dvh;
+      overflow-y: auto;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .modal-card img, .modal-card video {
+      width: 100%;
+      max-height: 58dvh;
+      object-fit: contain;
+      border-radius: 8px;
+      background: #000;
+    }
+    .ios-tip {
+      font-size: 11.5px;
+      color: var(--text-dim);
+      text-align: center;
+    }
+
+    .toast {
+      position: fixed;
+      top: calc(12px + var(--safe-top));
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      z-index: 95;
+      padding: 7px 14px;
       border-radius: 999px;
-      overflow: hidden;
+      background: rgba(17, 21, 29, 0.95);
+      border: 1px solid var(--border-strong);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      max-width: 90vw;
+      text-align: center;
     }
-    .progress-fill {
-      height: 100%;
-      width: 0%;
-      background: linear-gradient(90deg, #fde047, #ef4444, #a855f7);
-      transition: width 0.12s linear;
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
     }
-    #fileInput { display: none; }
   </style>
 </head>
 <body>
-  <div class="stage">
-    <video id="camPreview" autoplay playsinline webkit-playsinline muted></video>
-    <canvas id="analysisCanvas"></canvas>
+  <div class="app-shell">
+    <!-- ======================================================================
+         1. PITCHER VIDEO ANALYSIS STAGE
+         ====================================================================== -->
+    <section id="stageWrap" class="stage-wrap">
+      <video id="analysisVideo" playsinline webkit-playsinline muted preload="auto"></video>
+      <canvas id="demoCanvas"></canvas>
+      <canvas id="overlayCanvas"></canvas>
 
-    <!-- 上下兩排選項（第一排：參數設定｜第二排：操作按鈕與狀態） -->
-    <div class="topbar">
-      <div class="topbar-row">
-        <span class="pill" style="color:#fde047;">v2.7</span>
-        <div class="pill">
-          慣用手
-          <select id="armSelect">
-            <option value="right" selected>右投</option>
-            <option value="left">左投</option>
-          </select>
+      <!-- Top-Left Compact HUD Pills (2 Rows) -->
+      <div class="top-hud">
+        <div class="hud-row">
+          <span class="pill pill-version">v3.3</span>
+          <label class="pill">
+            <span class="pill-label">慣用手</span>
+            <select id="selHand">
+              <option value="RHP" selected>右投</option>
+              <option value="LHP">左投</option>
+            </select>
+          </label>
+          <label class="pill">
+            <span class="pill-label">身高</span>
+            <input id="inpHeight" class="tabular" type="number" min="130" max="225" value="180">
+            <span class="pill-label">cm</span>
+          </label>
+          <label class="pill">
+            <span class="pill-label">幀率</span>
+            <select id="selFps">
+              <option value="30">30 FPS</option>
+              <option value="60" selected>60 FPS</option>
+              <option value="120">120 FPS</option>
+              <option value="240">240 FPS</option>
+            </select>
+          </label>
         </div>
-        <div class="pill">
-          身高
-          <input id="heightInput" type="number" value="180" min="130" max="220" />
-          <span>cm</span>
-        </div>
-        <div class="pill">
-          幀率
-          <select id="fpsSelect">
-            <option value="60" selected>60 FPS</option>
-            <option value="90">90 FPS</option>
-            <option value="120">120 FPS</option>
-            <option value="240">240 FPS</option>
-          </select>
+
+        <div class="hud-row">
+          <button id="btnOpenCamera" class="pill pill-btn" style="background:rgba(220,38,38,0.82); border-color:rgba(255,255,255,0.22);">即時錄影</button>
+          <button id="btnImport" class="pill pill-btn">匯入影片</button>
+          <button id="btnReanalyze" class="pill pill-btn pill-accent">重新分析</button>
+          <button id="btnExportVideo" class="pill pill-btn pill-primary">下載影片</button>
+          <span id="statusPill" class="pill pill-status tabular">示範 180/180</span>
         </div>
       </div>
 
-      <div class="topbar-row">
-        <button id="btnCam" class="btn btn-primary">啟動相機</button>
-        <button id="btnImport" class="btn">匯入影片</button>
-        <button id="btnReanalyze" class="btn btn-ok" style="display:none;">重新分析</button>
-        <button id="btnOpenExport" class="btn btn-export" style="display:none;">下載影片</button>
-        <button id="btnBackCam" class="btn" style="display:none;">重新錄影</button>
-        <span id="specPill" class="pill">尚未啟動</span>
-      </div>
-      <input id="fileInput" type="file" accept="video/*,video/mp4,video/quicktime" />
-    </div>
+      <!-- Top-Right Live Metrics Box (Hidden by default) -->
+      <aside id="liveDataBox" class="live-data-box">
+        <div class="live-data-title">即時生物力學數據</div>
+        <div class="live-data-row"><span>手肘屈曲</span><span id="liveElbow" class="tabular">--°</span></div>
+        <div class="live-data-row"><span>肩部外展</span><span id="liveShoulder" class="tabular">--°</span></div>
+        <div class="live-data-row"><span>前膝角度</span><span id="liveKnee" class="tabular">--°</span></div>
+        <div class="live-data-row"><span>軀幹前傾</span><span id="liveTrunk" class="tabular">--°</span></div>
+        <div class="live-data-row"><span>手腕速度</span><span id="liveSpeed" class="tabular">-- km/h</span></div>
+        <div class="live-data-row"><span>軌跡終止</span><span id="liveLowest" class="tabular">最低點 #--</span></div>
+      </aside>
+    </section>
 
-    <!-- 右側中文數據面板 -->
-    <div id="hudRight" class="hud-right">
-      <div class="hud-card">
-        <div class="hud-title">動力鏈發力順序 (3D)</div>
-        <div id="ksList"></div>
-        <div id="ksDiag" class="ks-diag"></div>
-      </div>
-      <div class="metrics-grid">
-        <div class="m-card">
-          <div class="m-label">手腕速度</div>
-          <div id="valHandSpeed" class="m-num">--</div>
-          <div class="m-unit">公里/時</div>
-        </div>
-        <div class="m-card">
-          <div class="m-label">身體前衝</div>
-          <div id="valBodyVel" class="m-num">--</div>
-          <div class="m-unit">公里/時</div>
-        </div>
-        <div class="m-card">
-          <div class="m-label">放球高度</div>
-          <div id="valRelHeight" class="m-num">--</div>
-          <div class="m-unit">公分</div>
-        </div>
-        <div class="m-card">
-          <div class="m-label">放球延伸</div>
-          <div id="valRelExt" class="m-num">--</div>
-          <div class="m-unit">公分</div>
-        </div>
-      </div>
-    </div>
+    <!-- ======================================================================
+         2. PLAYBACK & KEYFRAME CONTROL BAR
+         ====================================================================== -->
+    <section class="control-bar">
+      <div class="ctrl-row-1">
+        <button id="btnPlay" class="play-btn" aria-label="播放或暫停">
+          <svg id="iconPlay" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+          <svg id="iconPause" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="display:none;"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+        </button>
+        <button id="btnStepBack" class="step-btn tabular">-1</button>
 
-    <div id="recDock" class="rec-dock">
-      <button id="btnShutter" class="shutter" title="開始/停止錄影" disabled></button>
-    </div>
-
-    <div id="bottomBar" class="bottom-bar">
-      <div class="scrubber-row">
-        <button id="btnPlay" class="play-btn">▶</button>
-        <button id="btnPrevFrame" class="step-btn" title="上一格">-1</button>
-        <div class="range-wrap">
-          <div id="kfMarkers" class="kf-markers"></div>
-          <input id="scrubber" type="range" min="0" max="0" value="0" step="1" />
-        </div>
-        <button id="btnNextFrame" class="step-btn" title="下一格">+1</button>
-        <select id="speedSelect" class="speed-select" title="播放倍率">
-          <option value="1">1x</option>
-          <option value="0.5" selected>0.5x</option>
-          <option value="0.25">0.25x</option>
-          <option value="0.1">0.1x</option>
-        </select>
-      </div>
-      <div class="kf-row">
-        <div class="toggle-group">
-          <span id="frameInfo">0/0 (0.00s)</span>
-          <div class="toggle-chips-wrap">
-            <label class="toggle-chip">
-              <input type="checkbox" id="chkLiveSkeleton" checked />關節
-            </label>
-            <label class="toggle-chip">
-              <input type="checkbox" id="chkLiveTrajectory" checked />軌跡
-            </label>
-            <label class="toggle-chip">
-              <input type="checkbox" id="chkLiveHud" checked />數據
-            </label>
+        <div id="scrubber" class="scrubber-wrap">
+          <div class="scrubber-rail">
+            <div id="scrubberFill" class="scrubber-fill"></div>
+            <div id="scrubberMarks" class="scrubber-marks"></div>
+            <div id="scrubberThumb" class="scrubber-thumb"></div>
           </div>
         </div>
-        <div id="kfButtons" class="kf-buttons"></div>
+
+        <button id="btnStepFwd" class="step-btn tabular">+1</button>
+        <select id="selSpeed" class="speed-select tabular" aria-label="播放速度">
+          <option value="0.1">0.1x</option>
+          <option value="0.25">0.25x</option>
+          <option value="0.5" selected>0.5x</option>
+          <option value="1">1.0x</option>
+        </select>
+      </div>
+
+      <div class="ctrl-row-2">
+        <div class="ctrl-left">
+          <span id="frameReadout" class="frame-readout tabular">150/180 (2.50s)</span>
+          <div class="chk-group">
+            <label class="chk-label"><input id="chkSkeleton" type="checkbox" checked>關節</label>
+            <label class="chk-label"><input id="chkTrail" type="checkbox" checked>軌跡</label>
+            <label class="chk-label"><input id="chkData" type="checkbox">數據</label>
+          </div>
+        </div>
+
+        <div class="kf-group">
+          <div class="kf-pair kf-lift">
+            <button id="btnJumpLift" class="kf-jump tabular">抬腳 (42)</button>
+            <button id="btnSetLift" class="kf-set">設為此格</button>
+          </div>
+          <div class="kf-pair kf-foot">
+            <button id="btnJumpFoot" class="kf-jump tabular">著地 (96)</button>
+            <button id="btnSetFoot" class="kf-set">設為此格</button>
+          </div>
+          <div class="kf-pair kf-mer">
+            <button id="btnJumpMer" class="kf-jump tabular">最大外旋 (105)</button>
+            <button id="btnSetMer" class="kf-set">設為此格</button>
+          </div>
+          <div class="kf-pair kf-rel">
+            <button id="btnJumpRel" class="kf-jump tabular">放球點 (110)</button>
+            <button id="btnSetRel" class="kf-set">設為此格</button>
+          </div>
+          <button id="btnJumpLowest" class="kf-low-badge tabular" title="點擊跳至自動偵測的最低點">
+            <span class="kf-low-dot"></span>
+            <span id="txtLowestBadge">最低點 (#136)</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         3. RESTORED PITCH AI ANALYTICS TABS (BELOW PLAYER)
+         ====================================================================== -->
+    <section class="analytics-section">
+      <div class="section-header">
+        <span class="section-title">深度生物力學分析</span>
+      </div>
+
+      <div class="tab-bar" role="tablist">
+        <button class="tab-btn active" data-tab="tabWrist">手腕軌跡與速度</button>
+        <button class="tab-btn" data-tab="tabJoints">關節角度曲線</button>
+        <button class="tab-btn" data-tab="tabCoach">教練診斷與圖卡</button>
+      </div>
+
+      <!-- TAB 1: 2D Spatial Wrist Coordinates & Velocity Curve -->
+      <div id="tabWrist" class="tab-panel active">
+        <div class="chart-grid-2">
+          <!-- Chart A: 2D Spatial Wrist Path -->
+          <div class="chart-card">
+            <div class="chart-head">
+              <span class="chart-title">2D 空間手腕座標軌跡 (cm)</span>
+              <span id="txtWristXY" class="chart-meta tabular">X: -- cm, Y: -- cm</span>
+            </div>
+            <div id="wrapWrist2D" class="chart-canvas-wrap">
+              <canvas id="canvasWrist2D"></canvas>
+            </div>
+            <div class="legend-row">
+              <span class="legend-item"><span class="legend-dot" style="background:#facc15;"></span>抬腳→最大外旋</span>
+              <span class="legend-item"><span class="legend-dot" style="background:#ef4444;"></span>最大外旋→放球</span>
+              <span class="legend-item"><span class="legend-dot" style="background:#a855f7;"></span>放球→最低點</span>
+              <span class="legend-item" style="margin-left:auto; color:#64748b;">原點(0,0)=投球肩</span>
+            </div>
+          </div>
+
+          <!-- Chart B: Wrist Linear Velocity Curve -->
+          <div class="chart-card">
+            <div class="chart-head">
+              <span class="chart-title">手腕線速度曲線 (km/h)</span>
+              <span id="txtPeakVel" class="chart-meta tabular">峰值速度 -- km/h</span>
+            </div>
+            <div id="wrapVel" class="chart-canvas-wrap">
+              <canvas id="canvasVel"></canvas>
+            </div>
+            <div class="legend-row">
+              <span>點擊或拖曳圖表可同步定位影片格數</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: Multi-Joint Angle Time-Series Waveforms -->
+      <div id="tabJoints" class="tab-panel">
+        <div class="chart-card">
+          <div class="chart-head">
+            <span class="chart-title">多關節角度時序波形 (°)</span>
+            <span id="txtJointLive" class="chart-meta tabular">肘 --° · 肩 --° · 膝 --° · 軀 --°</span>
+          </div>
+          <div class="joint-chips">
+            <button class="joint-chip active" data-joint="elbow"><span class="chip-swatch" style="background:var(--c-elbow);"></span>手肘屈曲</button>
+            <button class="joint-chip active" data-joint="shoulder"><span class="chip-swatch" style="background:var(--c-shoulder);"></span>肩部外展</button>
+            <button class="joint-chip active" data-joint="knee"><span class="chip-swatch" style="background:var(--c-knee);"></span>前膝角度</button>
+            <button class="joint-chip active" data-joint="trunk"><span class="chip-swatch" style="background:var(--c-trunk);"></span>軀幹前傾</button>
+          </div>
+          <div id="wrapJoints" class="chart-canvas-wrap tall">
+            <canvas id="canvasJoints"></canvas>
+          </div>
+          <div class="legend-row">
+            <span>虛線標記：藍=抬腳 · 橘=著地 · 紅=最大外旋 · 白=放球 · 紫=最低點</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: Coach Diagnostics & PNG Export -->
+      <div id="tabCoach" class="tab-panel">
+        <div id="metricsGrid" class="metrics-grid"></div>
+
+        <div class="coach-box">
+          <div class="coach-box-title">專業棒球教練動作建議</div>
+          <ul id="coachList" class="coach-list"></ul>
+        </div>
+
+        <button id="btnExportPng" class="btn-export-png">
+          <span>一鍵匯出 Pitch AI 綜合診斷圖卡 (PNG)</span>
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <!-- ========================================================================
+       FULL-SCREEN CAMERA RECORDER MODAL
+       ======================================================================== -->
+  <div id="cameraModal" class="modal-full">
+    <video id="cameraVideo" autoplay muted playsinline webkit-playsinline></video>
+    <div id="camGrid" class="cam-grid visible">
+      <div class="cam-grid-v"></div>
+      <div class="cam-grid-stride"></div>
+      <div class="cam-grid-h"></div>
+    </div>
+
+    <div class="cam-top-bar">
+      <div class="hud-row">
+        <span class="pill pill-version">即時錄影</span>
+        <button id="btnToggleGrid" class="pill pill-btn">輔助線: 開</button>
+        <button id="btnCycleCountdown" class="pill pill-btn">倒數: 關閉</button>
+        <button id="btnCycleAutoStop" class="pill pill-btn">自動停止: 不限</button>
+      </div>
+      <div class="hud-row">
+        <button id="btnNativeCam" class="pill pill-btn pill-accent">原生相機錄影 (高幀率)</button>
+        <button id="btnFlipCam" class="pill pill-btn">切換鏡頭</button>
+        <button id="btnCloseCam" class="pill pill-btn">返回分析</button>
       </div>
     </div>
 
-    <!-- 下載分析影片設定彈窗 -->
-    <div id="exportModal" class="modal-backdrop">
-      <div class="modal-card">
-        <h3 class="modal-title">下載分析影片設定</h3>
-        <label class="opt-row">
-          <span>顯示人體關節圖</span>
-          <input type="checkbox" id="expSkeleton" checked />
-        </label>
-        <label class="opt-row">
-          <span>顯示手腕軌跡圖</span>
-          <input type="checkbox" id="expTrajectory" checked />
-        </label>
-        <label class="opt-row">
-          <span>顯示右側數據面板</span>
-          <input type="checkbox" id="expHud" checked />
-        </label>
-        <div class="opt-row">
-          <span>匯出播放倍率</span>
-          <select id="expSpeed">
-            <option value="1">1x（原速）</option>
-            <option value="0.5" selected>0.5x（慢動作）</option>
-            <option value="0.25">0.25x（極慢動作）</option>
-            <option value="0.1">0.1x（逐格慢動作）</option>
-          </select>
-        </div>
-        <div id="downloadFallback" class="download-fallback"></div>
-        <div class="modal-actions">
-          <button id="btnCloseExport" class="btn">關閉</button>
-          <button id="btnStartExport" class="btn btn-export">開始匯出並下載</button>
-        </div>
+    <div id="camCountdown" class="cam-countdown tabular">3</div>
+    <div id="camRecBadge" class="cam-rec-badge tabular">
+      <span class="rec-dot"></span>
+      <span id="camRecTime">00:00.0</span>
+    </div>
+
+    <div id="camFallback" class="cam-fallback">
+      <div style="font-size:15px; font-weight:700;">無法啟動即時攝影機</div>
+      <div id="camFallbackMsg" style="font-size:12px; color:var(--text-dim); max-width:300px;">
+        請確認 Safari 相機權限（需 HTTPS），或使用 iPhone 原生相機錄影（支援 120/240fps）與相簿匯入。
+      </div>
+      <div class="hud-row" style="justify-content:center; margin-top:6px;">
+        <button id="btnCamNativeFallback" class="pill pill-btn pill-accent">原生相機錄影</button>
+        <button id="btnCamImport" class="pill pill-btn pill-primary">匯入影片</button>
+        <button id="btnCamRetry" class="pill pill-btn">重試相機</button>
+        <button id="btnCamBack" class="pill pill-btn">返回分析</button>
       </div>
     </div>
 
-    <div id="loadingOverlay" class="overlay-loading">
-      <div id="loadingTitle" style="font-size:16px;font-weight:800;">載入 AI 骨架模型中...</div>
-      <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
-      <div id="loadingSub" style="font-size:12px;color:#cbd5e1;">首次使用需下載 MediaPipe Full 模型</div>
-      <button id="btnCancelTask" class="btn btn-danger" style="display:none;margin-top:6px;">停止</button>
+    <div class="cam-bottom-bar">
+      <button id="btnShutter" class="ios-shutter" aria-label="開始或停止錄影">
+        <div class="ios-shutter-inner"></div>
+      </button>
     </div>
   </div>
 
-  <!-- 單一固定播放器：絕不刪除重建，確保 iOS 硬體解碼權限持續有效 -->
-  <video id="procVideo" preload="auto" playsinline webkit-playsinline muted></video>
+  <!-- PNG Diagnostic Card Preview Modal -->
+  <div id="pngModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:14px; font-weight:700;">Pitch AI 綜合診斷圖卡</span>
+        <button id="btnClosePng" class="pill pill-btn" style="height:26px;">關閉</button>
+      </div>
+      <img id="pngPreviewImg" alt="Pitch AI 綜合診斷圖卡">
+      <div class="ios-tip">iPhone 用戶可直接長按圖片儲存至「照片」</div>
+      <a id="pngDownloadLink" class="btn-export-png" style="text-decoration:none;" download="PitchLab-v3.3-Report.png">下載 PNG 圖卡</a>
+    </div>
+  </div>
 
-  <script type="module">
-    import { PoseLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+  <!-- Video Export Preview Modal -->
+  <div id="videoModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:14px; font-weight:700;">分析影片已匯出</span>
+        <button id="btnCloseVideo" class="pill pill-btn" style="height:26px;">關閉</button>
+      </div>
+      <video id="videoPreview" controls playsinline webkit-playsinline></video>
+      <a id="videoDownloadLink" class="btn-export-png" style="text-decoration:none;" download="PitchLab-v3.3.mp4">儲存影片</a>
+    </div>
+  </div>
 
-    const camPreview = document.getElementById("camPreview");
-    const canvas = document.getElementById("analysisCanvas");
-    const ctx = canvas.getContext("2d");
-    const procVideo = document.getElementById("procVideo");
+  <input id="fileInput" type="file" accept="video/*" style="display:none;">
+  <input id="nativeCamInput" type="file" accept="video/*" capture="environment" style="display:none;">
+  <div id="toast" class="toast"></div>
 
-    const armSelect = document.getElementById("armSelect");
-    const heightInput = document.getElementById("heightInput");
-    const fpsSelect = document.getElementById("fpsSelect");
-    const btnCam = document.getElementById("btnCam");
-    const btnImport = document.getElementById("btnImport");
-    const btnReanalyze = document.getElementById("btnReanalyze");
-    const btnOpenExport = document.getElementById("btnOpenExport");
-    const btnBackCam = document.getElementById("btnBackCam");
-    const btnShutter = document.getElementById("btnShutter");
-    const fileInput = document.getElementById("fileInput");
-    const specPill = document.getElementById("specPill");
+  <script>
+    /* ==========================================================================
+       PITCHLAB PRO v3.3 — SMOOTH SPLINE TRAJECTORY, LIVE REC & PITCH AI ENGINE
+       ========================================================================== */
+    (function () {
+      'use strict';
 
-    const hudRight = document.getElementById("hudRight");
-    const ksList = document.getElementById("ksList");
-    const ksDiag = document.getElementById("ksDiag");
-    const valHandSpeed = document.getElementById("valHandSpeed");
-    const valBodyVel = document.getElementById("valBodyVel");
-    const valRelHeight = document.getElementById("valRelHeight");
-    const valRelExt = document.getElementById("valRelExt");
+      const LM = {
+        NOSE: 0,
+        L_SH: 11, R_SH: 12,
+        L_ELB: 13, R_ELB: 14,
+        L_WRI: 15, R_WRI: 16,
+        L_HIP: 23, R_HIP: 24,
+        L_KNEE: 25, R_KNEE: 26,
+        L_ANK: 27, R_ANK: 28
+      };
 
-    const recDock = document.getElementById("recDock");
-    const bottomBar = document.getElementById("bottomBar");
-    const btnPlay = document.getElementById("btnPlay");
-    const btnPrevFrame = document.getElementById("btnPrevFrame");
-    const btnNextFrame = document.getElementById("btnNextFrame");
-    const scrubber = document.getElementById("scrubber");
-    const kfMarkers = document.getElementById("kfMarkers");
-    const speedSelect = document.getElementById("speedSelect");
-    const chkLiveSkeleton = document.getElementById("chkLiveSkeleton");
-    const chkLiveTrajectory = document.getElementById("chkLiveTrajectory");
-    const chkLiveHud = document.getElementById("chkLiveHud");
-    const frameInfo = document.getElementById("frameInfo");
-    const kfButtons = document.getElementById("kfButtons");
+      const state = {
+        config: { hand: 'RHP', heightCm: 180, fps: 60 },
+        toggles: { skeleton: true, trail: true, data: false },
+        jointVisible: { elbow: true, shoulder: true, knee: true, trunk: true },
+        activeTab: 'tabWrist',
+        media: {
+          source: 'demo',
+          duration: 3.0,
+          totalFrames: 180,
+          currentFrame: 150,
+          isPlaying: false,
+          speed: 0.5,
+          aspect: 16 / 9,
+          rafId: null,
+          lastTickMs: 0,
+          objectUrl: null
+        },
+        poses: [],
+        // Derived time-series arrays computed from poses
+        series: {
+          cmPerNorm: 290,
+          wristRelCm: [], // [{x, y}] relative to throwing shoulder (cm)
+          wristSpeedKmh: [], // number[]
+          elbowDeg: [],
+          shoulderDeg: [],
+          kneeDeg: [],
+          trunkDeg: []
+        },
+        keyframes: { lift: 42, foot: 96, mer: 105, release: 110, lowest: 136 },
+        sampleStep: 1,
+        isAnalyzing: false,
+        isExporting: false,
+        mp: { landmarker: null, lastTs: 1 },
+        camera: {
+          stream: null, facingMode: 'environment',
+          grid: true, countdownSec: 0, autoStopSec: 0,
+          isRecording: false, recorder: null, chunks: [], startMs: 0, timerId: null, autoStopId: null
+        }
+      };
 
-    const exportModal = document.getElementById("exportModal");
-    const expSkeleton = document.getElementById("expSkeleton");
-    const expTrajectory = document.getElementById("expTrajectory");
-    const expHud = document.getElementById("expHud");
-    const expSpeed = document.getElementById("expSpeed");
-    const btnCloseExport = document.getElementById("btnCloseExport");
-    const btnStartExport = document.getElementById("btnStartExport");
-    const downloadFallback = document.getElementById("downloadFallback");
+      const $ = (id) => document.getElementById(id);
+      const els = {
+        stageWrap: $('stageWrap'),
+        analysisVideo: $('analysisVideo'),
+        demoCanvas: $('demoCanvas'),
+        overlayCanvas: $('overlayCanvas'),
+        selHand: $('selHand'), inpHeight: $('inpHeight'), selFps: $('selFps'),
+        btnImport: $('btnImport'), btnReanalyze: $('btnReanalyze'),
+        btnExportVideo: $('btnExportVideo'), btnOpenCamera: $('btnOpenCamera'),
+        statusPill: $('statusPill'),
+        liveDataBox: $('liveDataBox'),
+        liveElbow: $('liveElbow'), liveShoulder: $('liveShoulder'),
+        liveKnee: $('liveKnee'), liveTrunk: $('liveTrunk'),
+        liveSpeed: $('liveSpeed'), liveLowest: $('liveLowest'),
+        btnPlay: $('btnPlay'), iconPlay: $('iconPlay'), iconPause: $('iconPause'),
+        btnStepBack: $('btnStepBack'), btnStepFwd: $('btnStepFwd'),
+        scrubber: $('scrubber'), scrubberFill: $('scrubberFill'),
+        scrubberMarks: $('scrubberMarks'), scrubberThumb: $('scrubberThumb'),
+        selSpeed: $('selSpeed'), frameReadout: $('frameReadout'),
+        chkSkeleton: $('chkSkeleton'), chkTrail: $('chkTrail'), chkData: $('chkData'),
+        btnJumpLift: $('btnJumpLift'), btnSetLift: $('btnSetLift'),
+        btnJumpFoot: $('btnJumpFoot'), btnSetFoot: $('btnSetFoot'),
+        btnJumpMer: $('btnJumpMer'), btnSetMer: $('btnSetMer'),
+        btnJumpRel: $('btnJumpRel'), btnSetRel: $('btnSetRel'),
+        btnJumpLowest: $('btnJumpLowest'), txtLowestBadge: $('txtLowestBadge'),
+        // Analytics canvases & readouts
+        wrapWrist2D: $('wrapWrist2D'), canvasWrist2D: $('canvasWrist2D'), txtWristXY: $('txtWristXY'),
+        wrapVel: $('wrapVel'), canvasVel: $('canvasVel'), txtPeakVel: $('txtPeakVel'),
+        wrapJoints: $('wrapJoints'), canvasJoints: $('canvasJoints'), txtJointLive: $('txtJointLive'),
+        metricsGrid: $('metricsGrid'), coachList: $('coachList'), btnExportPng: $('btnExportPng'),
+        // Camera modal
+        cameraModal: $('cameraModal'), cameraVideo: $('cameraVideo'), camGrid: $('camGrid'),
+        btnToggleGrid: $('btnToggleGrid'), btnCycleCountdown: $('btnCycleCountdown'),
+        btnCycleAutoStop: $('btnCycleAutoStop'), btnNativeCam: $('btnNativeCam'),
+        btnFlipCam: $('btnFlipCam'), btnCloseCam: $('btnCloseCam'),
+        camCountdown: $('camCountdown'), camRecBadge: $('camRecBadge'), camRecTime: $('camRecTime'),
+        camFallback: $('camFallback'), camFallbackMsg: $('camFallbackMsg'),
+        btnCamNativeFallback: $('btnCamNativeFallback'),
+        btnCamImport: $('btnCamImport'), btnCamRetry: $('btnCamRetry'), btnCamBack: $('btnCamBack'),
+        btnShutter: $('btnShutter'),
+        // Export modals
+        pngModal: $('pngModal'), pngPreviewImg: $('pngPreviewImg'),
+        pngDownloadLink: $('pngDownloadLink'), btnClosePng: $('btnClosePng'),
+        videoModal: $('videoModal'), videoPreview: $('videoPreview'),
+        videoDownloadLink: $('videoDownloadLink'), btnCloseVideo: $('btnCloseVideo'),
+        fileInput: $('fileInput'), nativeCamInput: $('nativeCamInput'), toast: $('toast')
+      };
 
-    const loadingOverlay = document.getElementById("loadingOverlay");
-    const loadingTitle = document.getElementById("loadingTitle");
-    const loadingSub = document.getElementById("loadingSub");
-    const progressFill = document.getElementById("progressFill");
-    const btnCancelTask = document.getElementById("btnCancelTask");
+      const demoCtx = els.demoCanvas.getContext('2d');
+      const overCtx = els.overlayCanvas.getContext('2d');
 
-    const CONNECTIONS = [
-      [11, 12], [23, 24], [11, 23], [12, 24],
-      [11, 13], [13, 15], [12, 14], [14, 16],
-      [23, 25], [25, 27], [24, 26], [26, 28],
-      [27, 31], [28, 32]
-    ];
+      const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const smoothstep = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
-    const MODEL_URL =
-      "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
+      let toastTimer = null;
+      function showToast(msg, ms = 2500) {
+        els.toast.textContent = msg;
+        els.toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => els.toast.classList.remove('show'), ms);
+      }
 
-    let visionFileset = null;
-    let landmarker = null;
-    let stream = null;
-    let mediaRecorder = null;
-    let chunks = [];
-    let isRecording = false;
-    let cancelTaskFlag = false;
-
-    let currentVideoSource = null;
-    let currentObjectUrl = null;
-    let lastAnalyzedFps = null;
-    let lastCw = 0;
-    let lastCh = 0;
-
-    let analyzedFrames = [];
-    let detectedCount = 0;
-    let summaryMetrics = null;
-    let keyframes = {};
-    let trajectoryEndIdx = 0;
-    let currentIdx = 0;
-    let isPlaying = false;
-    let isExporting = false;
-    let playRaf = null;
-    let playbackSpeed = 0.5;
-    let sampleFps = 60;
-
-    function waitVideoMetadata(videoEl, srcStr, timeoutMs) {
-      return new Promise((resolve, reject) => {
-        let settled = false;
-
-        const cleanup = () => {
-          videoEl.removeEventListener("loadedmetadata", onReady);
-          videoEl.removeEventListener("loadeddata", onReady);
-          videoEl.removeEventListener("canplay", onReady);
-          videoEl.removeEventListener("durationchange", onReady);
-          videoEl.removeEventListener("error", onErr);
+      function getSideIndices(hand = state.config.hand) {
+        const isR = hand === 'RHP';
+        return {
+          throwSh: isR ? LM.R_SH : LM.L_SH,
+          throwElb: isR ? LM.R_ELB : LM.L_ELB,
+          throwWri: isR ? LM.R_WRI : LM.L_WRI,
+          leadHip: isR ? LM.L_HIP : LM.R_HIP,
+          leadKnee: isR ? LM.L_KNEE : LM.R_KNEE,
+          leadAnk: isR ? LM.L_ANK : LM.R_ANK,
+          backHip: isR ? LM.R_HIP : LM.L_HIP,
+          backKnee: isR ? LM.R_KNEE : LM.L_KNEE,
+          backAnk: isR ? LM.R_ANK : LM.L_ANK
         };
-
-        const timer = setTimeout(() => {
-          if (!settled) {
-            settled = true;
-            cleanup();
-            if (videoEl.videoWidth > 0) resolve();
-            else reject(new Error(`TIMEOUT (ready=${videoEl.readyState}, net=${videoEl.networkState})`));
-          }
-        }, timeoutMs);
-
-        const onReady = () => {
-          if (!settled && videoEl.videoWidth > 0 && videoEl.duration > 0) {
-            settled = true;
-            clearTimeout(timer);
-            cleanup();
-            resolve();
-          }
-        };
-
-        const onErr = () => {
-          if (!settled) {
-            settled = true;
-            clearTimeout(timer);
-            cleanup();
-            reject(new Error(`MEDIA_ERR_${videoEl.error?.code || "UNKNOWN"}`));
-          }
-        };
-
-        videoEl.addEventListener("loadedmetadata", onReady);
-        videoEl.addEventListener("loadeddata", onReady);
-        videoEl.addEventListener("canplay", onReady);
-        videoEl.addEventListener("durationchange", onReady);
-        videoEl.addEventListener("error", onErr);
-
-        videoEl.src = srcStr;
-        videoEl.load();
-      });
-    }
-
-    function showLoading(title, sub, pct = 0, cancelText = "") {
-      loadingOverlay.style.display = "flex";
-      loadingTitle.textContent = title;
-      loadingSub.textContent = sub;
-      progressFill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
-      if (cancelText) {
-        btnCancelTask.textContent = cancelText;
-        btnCancelTask.style.display = "inline-block";
-      } else {
-        btnCancelTask.style.display = "none";
       }
-    }
-    function hideLoading() {
-      loadingOverlay.style.display = "none";
-      btnCancelTask.style.display = "none";
-    }
 
-    btnCancelTask.addEventListener("click", () => {
-      cancelTaskFlag = true;
-    });
-
-    async function buildLandmarker(delegates = ["GPU", "CPU"]) {
-      if (!visionFileset) {
-        visionFileset = await FilesetResolver.forVisionTasks(
-          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-        );
+      function calcJointAngle(a, b, c, aspect) {
+        if (!a || !b || !c) return 0;
+        const v1x = (a.x - b.x) * aspect, v1y = a.y - b.y;
+        const v2x = (c.x - b.x) * aspect, v2y = c.y - b.y;
+        const mag = Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y);
+        if (mag < 1e-6) return 0;
+        return Math.round((Math.acos(clamp((v1x * v2x + v1y * v2y) / mag, -1, 1)) * 180) / Math.PI);
       }
-      for (const delegate of delegates) {
-        try {
-          const lm = await PoseLandmarker.createFromOptions(visionFileset, {
-            baseOptions: { modelAssetPath: MODEL_URL, delegate },
-            runningMode: "IMAGE",
-            numPoses: 1,
-            minPoseDetectionConfidence: 0.25,
-            minPosePresenceConfidence: 0.25,
-            minTrackingConfidence: 0.25
-          });
-          lm._delegate = delegate;
-          return lm;
-        } catch (err) {}
+
+      // Phase color strictly per user spec:
+      // Yellow: legLift -> mer | Red: mer -> release | Purple: release -> lowest
+      function getPhaseColor(frameIdx, kf = state.keyframes) {
+        if (frameIdx > kf.release) return '#a855f7';
+        if (frameIdx > kf.mer) return '#ef4444';
+        return '#facc15';
       }
-      return null;
-    }
 
-    async function ensureLandmarker() {
-      if (landmarker) return landmarker;
-      showLoading("載入 AI 骨架模型中...", "啟用高速 GPU 推論引擎", 25);
-      landmarker = await buildLandmarker(["GPU", "CPU"]);
-      if (!landmarker) {
-        throw new Error("無法初始化 MediaPipe 骨架模型，請檢查網路連線。");
-      }
-      return landmarker;
-    }
-
-    async function startCamera() {
-      stopPlayback();
-      if (stream) stream.getTracks().forEach(t => t.stop());
-
-      canvas.style.display = "none";
-      hudRight.style.display = "none";
-      bottomBar.style.display = "none";
-      btnCam.style.display = "inline-block";
-      btnBackCam.style.display = "none";
-      btnReanalyze.style.display = "none";
-      btnOpenExport.style.display = "none";
-      camPreview.style.display = "block";
-      recDock.style.display = "flex";
-
-      const attempts = [
-        { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { min: 55, ideal: 60 } },
-        { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { min: 55, ideal: 60 } },
-        { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-        { facingMode: { ideal: "environment" } }
-      ];
-
-      for (const videoConstraint of attempts) {
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: videoConstraint });
-          break;
-        } catch (e) {
-          stream = null;
+      // ==========================================================================
+      // 1A. SILKY-SMOOTH WRIST CURVE PIPELINE (GAUSSIAN + CENTRIPETAL CATMULL-ROM)
+      // ==========================================================================
+      function applyBidirectionalGaussian(arr, sigma) {
+        const n = arr.length;
+        if (n < 3 || sigma <= 0.2) return arr.slice();
+        const radius = Math.min(Math.max(2, Math.ceil(sigma * 2.6)), Math.floor((n - 1) / 2));
+        const kernel = [];
+        let sum = 0;
+        for (let k = -radius; k <= radius; k++) {
+          const w = Math.exp(-(k * k) / (2 * sigma * sigma));
+          kernel.push(w);
+          sum += w;
         }
-      }
+        for (let i = 0; i < kernel.length; i++) kernel[i] /= sum;
 
-      if (!stream) {
-        specPill.textContent = "無法開啟相機";
-        return;
-      }
-
-      const track = stream.getVideoTracks()[0];
-      if (track.getCapabilities) {
-        const caps = track.getCapabilities();
-        if (caps.frameRate && caps.frameRate.max >= 55) {
-          try {
-            await track.applyConstraints({ frameRate: { ideal: 60, max: 60 } });
-          } catch (e) {}
-        }
-      }
-
-      camPreview.srcObject = stream;
-      await camPreview.play();
-      const s = track.getSettings();
-      const actualFps = Math.round(s.frameRate || 30);
-      specPill.textContent = `${s.width || "?"}×${s.height || "?"} @ ${actualFps}fps`;
-      btnShutter.disabled = false;
-    }
-
-    function pickMime() {
-      const list = [
-        "video/mp4;codecs=avc1.42E01E",
-        "video/mp4;codecs=avc1.4D401E",
-        "video/mp4;codecs=avc1",
-        "video/mp4",
-        "video/webm;codecs=vp8",
-        "video/webm"
-      ];
-      return list.find(t => MediaRecorder.isTypeSupported(t)) || "";
-    }
-
-    btnShutter.addEventListener("click", () => {
-      if (!stream) return;
-      if (!isRecording) {
-        chunks = [];
-        const mime = pickMime();
-        mediaRecorder = mime
-          ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 16_000_000 })
-          : new MediaRecorder(stream);
-
-        mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
-        mediaRecorder.onstop = async () => {
-          const blob = new Blob(chunks, { type: mediaRecorder.mimeType || "video/mp4" });
-          await analyzeVideoSource(blob);
-        };
-        mediaRecorder.start();
-        isRecording = true;
-        btnShutter.classList.add("recording");
-        specPill.textContent = "錄影中... 投完請按停止";
-      } else {
-        isRecording = false;
-        btnShutter.classList.remove("recording");
-        mediaRecorder.stop();
-      }
-    });
-
-    btnImport.addEventListener("click", () => fileInput.click());
-    fileInput.addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      fileInput.value = "";
-      await analyzeVideoSource(file);
-    });
-
-    btnReanalyze.addEventListener("click", async () => {
-      if (!currentVideoSource) return;
-      const desiredFps = parseInt(fpsSelect.value, 10) || 60;
-
-      if (desiredFps === lastAnalyzedFps && analyzedFrames.length > 0) {
-        stopPlayback();
-        computeBiomechanics(lastCw, lastCh, 1 / sampleFps, keyframes);
-        renderHud();
-        seekAndRender(currentIdx);
-        specPill.textContent = `已重算 (${heightInput.value}cm/${sampleFps}fps)`;
-      } else {
-        await analyzeVideoSource(currentVideoSource);
-      }
-    });
-
-    btnCam.addEventListener("click", startCamera);
-    btnBackCam.addEventListener("click", startCamera);
-
-    async function analyzeVideoSource(source) {
-      try {
-        stopPlayback();
-        cancelTaskFlag = false;
-        currentVideoSource = source;
-
-        const sizeMb = (source.size / (1024 * 1024)).toFixed(1);
-        showLoading("讀取影片中...", `正在準備 iPhone 影片 (${sizeMb} MB)...`, 5);
-
-        procVideo.pause();
-        procVideo.onseeked = null;
-        if (currentObjectUrl) {
-          try { URL.revokeObjectURL(currentObjectUrl); } catch (e) {}
-        }
-        currentObjectUrl = URL.createObjectURL(source);
-
-        try {
-          await waitVideoMetadata(procVideo, currentObjectUrl, 7000);
-        } catch (firstErr) {
-          showLoading("讀取影片中...", `等待系統完成高幀率轉檔 (${sizeMb} MB)...`, 12);
-          await new Promise(r => setTimeout(r, 250));
-          await waitVideoMetadata(procVideo, currentObjectUrl, 10000);
-        }
-
-        try {
-          await procVideo.play();
-          procVideo.pause();
-        } catch (e) {}
-
-        await ensureLandmarker();
-
-        const duration = procVideo.duration || 3.0;
-        const vw = procVideo.videoWidth;
-        const vh = procVideo.videoHeight;
-
-        const scale = Math.min(1, 1280 / Math.max(vw, vh));
-        const cw = Math.round(vw * scale);
-        const ch = Math.round(vh * scale);
-        canvas.width = cw;
-        canvas.height = ch;
-        lastCw = cw;
-        lastCh = ch;
-
-        const dScale = Math.min(1, 640 / Math.max(vw, vh));
-        const dw = Math.round(vw * dScale);
-        const dh = Math.round(vh * dScale);
-        const detectCanvas = document.createElement("canvas");
-        detectCanvas.width = dw;
-        detectCanvas.height = dh;
-        const detectCtx = detectCanvas.getContext("2d");
-
-        sampleFps = parseInt(fpsSelect.value, 10) || 60;
-        lastAnalyzedFps = sampleFps;
-        const totalSteps = Math.max(10, Math.floor(duration * sampleFps));
-        const dt = 1 / sampleFps;
-
-        analyzedFrames = [];
-        detectedCount = 0;
-
-        for (let i = 0; i < totalSteps; i++) {
-          if (cancelTaskFlag) break;
-
-          const t = Math.min(duration - 0.001, i * dt);
-          if (Math.abs(procVideo.currentTime - t) > 0.002) {
-            await new Promise((resolve) => {
-              const timer = setTimeout(resolve, 140);
-              procVideo.onseeked = () => {
-                clearTimeout(timer);
-                resolve();
-              };
-              procVideo.currentTime = t;
-            });
-          }
-
-          detectCtx.drawImage(procVideo, 0, 0, dw, dh);
-          let res;
-          try {
-            const input = landmarker._delegate === "GPU"
-              ? detectCanvas
-              : detectCtx.getImageData(0, 0, dw, dh);
-            res = landmarker.detect(input);
-          } catch (err) {
-            landmarker = await buildLandmarker(["CPU"]);
-            res = landmarker.detect(detectCtx.getImageData(0, 0, dw, dh));
-          }
-
-          const lms = res.landmarks?.[0] || res.poseLandmarks?.[0] || null;
-          const worldLms = res.worldLandmarks?.[0] || null;
-          if (lms) detectedCount++;
-
-          analyzedFrames.push({ lms, worldLms, timeSec: t });
-
-          if (i % 3 === 0 || i === totalSteps - 1) {
-            showLoading(
-              `AI 投球分析中 (${landmarker._delegate})...`,
-              `已處理 ${i + 1} / ${totalSteps} 格（${sampleFps} FPS，偵測骨架 ${detectedCount} 格）`,
-              15 + Math.round(((i + 1) / totalSteps) * 80),
-              "停止並檢視已分析部分"
-            );
-            await new Promise(r => setTimeout(r, 0));
-          }
-        }
-
-        procVideo.onseeked = null;
-
-        if (analyzedFrames.length < 5) {
-          hideLoading();
-          return;
-        }
-
-        computeBiomechanics(cw, ch, dt, null);
-        hideLoading();
-
-        camPreview.style.display = "none";
-        recDock.style.display = "none";
-        canvas.style.display = "block";
-        hudRight.style.display = chkLiveHud.checked ? "flex" : "none";
-        bottomBar.style.display = "flex";
-        btnCam.style.display = "none";
-        btnBackCam.style.display = "inline-block";
-        btnReanalyze.style.display = "inline-block";
-        btnOpenExport.style.display = "inline-block";
-
-        specPill.textContent = `骨架 ${detectedCount}/${analyzedFrames.length} (${sampleFps}fps/${landmarker._delegate})`;
-        scrubber.max = Math.max(0, analyzedFrames.length - 1);
-        currentIdx = keyframes.REL ?? Math.floor(analyzedFrames.length * 0.7);
-        scrubber.value = currentIdx;
-        renderHud();
-        seekAndRender(currentIdx);
-      } catch (err) {
-        hideLoading();
-        alert(`分析發生錯誤：${err.message}`);
-      }
-    }
-
-    function smoothArray(arr, halfWin = 2) {
-      return arr.map((v, i) => {
-        if (v === null || Number.isNaN(v)) return null;
-        let sum = 0, cnt = 0;
-        for (let k = Math.max(0, i - halfWin); k <= Math.min(arr.length - 1, i + halfWin); k++) {
-          if (arr[k] !== null && !Number.isNaN(arr[k])) {
-            sum += arr[k];
-            cnt++;
-          }
-        }
-        return cnt ? sum / cnt : null;
-      });
-    }
-
-    function unwrapAngles(arr) {
-      const out = [...arr];
-      let lastValid = null;
-      for (let i = 0; i < out.length; i++) {
-        if (out[i] === null) continue;
-        if (lastValid !== null) {
-          let diff = out[i] - lastValid;
-          while (diff > 180) { out[i] -= 360; diff -= 360; }
-          while (diff < -180) { out[i] += 360; diff += 360; }
-        }
-        lastValid = out[i];
-      }
-      return out;
-    }
-
-    function angleXZ(a, b) {
-      return Math.atan2((b.z ?? 0) - (a.z ?? 0), b.x - a.x) * (180 / Math.PI);
-    }
-
-    function angle2D(a, b) {
-      return Math.atan2(b.y - a.y, b.x - a.x) * (180 / Math.PI);
-    }
-
-    function elbowAngle(s, e, w) {
-      const v1x = s.x - e.x, v1y = s.y - e.y;
-      const v2x = w.x - e.x, v2y = w.y - e.y;
-      const dot = v1x * v2x + v1y * v2y;
-      const m = Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y) || 1e-6;
-      return Math.acos(Math.max(-1, Math.min(1, dot / m))) * (180 / Math.PI);
-    }
-
-    function computeBiomechanics(cw, ch, dt, manualKf = null) {
-      const isRight = armSelect.value === "right";
-      const sIdx = isRight ? 12 : 11;
-      const eIdx = isRight ? 14 : 13;
-      const wIdx = isRight ? 16 : 15;
-      const leadKneeIdx = isRight ? 25 : 26;
-      const trailAnkleIdx = isRight ? 28 : 27;
-
-      const pitcherHeightM = (parseFloat(heightInput.value) || 180) / 100;
-
-      const bodyHeightsPx = [];
-      for (const f of analyzedFrames) {
-        if (!f.lms) continue;
-        const headY = f.lms[0].y * ch;
-        const ankleY = Math.max(f.lms[27].y, f.lms[28].y) * ch;
-        const span = Math.abs(ankleY - headY) * 1.12;
-        if (span > ch * 0.15) bodyHeightsPx.push(span);
-      }
-      const medianPx = bodyHeightsPx.length
-        ? bodyHeightsPx.sort((a, b) => a - b)[Math.floor(bodyHeightsPx.length / 2)]
-        : ch * 0.5;
-      const metersPerPx = pitcherHeightM / medianPx;
-
-      const rawWx = [];
-      const rawWy = [];
-      const maxStepPx = Math.max(cw, ch) * (0.28 * (60 / Math.max(sampleFps, 30)));
-
-      let lastGoodPt = null;
-      for (let i = 0; i < analyzedFrames.length; i++) {
-        const l = analyzedFrames[i].lms;
-        if (!l || (l[wIdx].visibility ?? 1) < 0.15) {
-          rawWx.push(null);
-          rawWy.push(null);
-          continue;
-        }
-        const pt = { x: l[wIdx].x * cw, y: l[wIdx].y * ch };
-        const jumpDist = lastGoodPt ? Math.hypot(pt.x - lastGoodPt.x, pt.y - lastGoodPt.y) : 0;
-
-        if (lastGoodPt && jumpDist > maxStepPx) {
-          rawWx.push(null);
-          rawWy.push(null);
-        } else {
-          rawWx.push(pt.x);
-          rawWy.push(pt.y);
-          lastGoodPt = pt;
-        }
-      }
-
-      const maxInterpGap = Math.max(10, Math.round(sampleFps * 0.35));
-      const interp = (arr) => {
-        const out = [...arr];
-        let i = 0;
-        while (i < out.length) {
-          if (out[i] !== null) { i++; continue; }
-          let j = i;
-          while (j < out.length && out[j] === null) j++;
-          const gap = j - i;
-          if (i > 0 && j < out.length && gap <= maxInterpGap) {
-            const v0 = out[i - 1], v1 = out[j];
-            for (let k = 0; k < gap; k++) {
-              out[i + k] = v0 + ((v1 - v0) * (k + 1)) / (gap + 1);
+        const pass = (src) => {
+          const dst = new Array(n);
+          for (let i = 0; i < n; i++) {
+            let acc = 0;
+            for (let k = -radius; k <= radius; k++) {
+              const idx = clamp(i + k, 0, n - 1);
+              acc += src[idx] * kernel[k + radius];
             }
+            dst[i] = acc;
           }
-          i = j;
-        }
-        return out;
-      };
+          // Pin endpoints to avoid shrinking the arc start/end
+          dst[0] = src[0];
+          dst[n - 1] = src[n - 1];
+          return dst;
+        };
 
-      const smoothWx = smoothArray(interp(rawWx), 1);
-      const smoothWy = smoothArray(interp(rawWy), 1);
-
-      const pelvisArr = [], torsoArr = [], elbowArr = [], shoulderArr = [];
-      const hipCxArr = [], hipCyArr = [];
-
-      analyzedFrames.forEach((f, idx) => {
-        f.wristPt = (smoothWx[idx] !== null && smoothWy[idx] !== null)
-          ? { x: smoothWx[idx], y: smoothWy[idx] }
-          : null;
-
-        if (!f.lms) {
-          pelvisArr.push(null); torsoArr.push(null);
-          elbowArr.push(null); shoulderArr.push(null);
-          hipCxArr.push(null); hipCyArr.push(null);
-          return;
-        }
-        const l = f.lms;
-        const wl = f.worldLms || f.lms;
-
-        pelvisArr.push(angleXZ(wl[23], wl[24]));
-        torsoArr.push(angleXZ(wl[11], wl[12]));
-        elbowArr.push(elbowAngle(l[sIdx], l[eIdx], l[wIdx]));
-        shoulderArr.push(angle2D(l[sIdx], l[eIdx]));
-        hipCxArr.push(((l[23].x + l[24].x) / 2) * cw);
-        hipCyArr.push(((l[23].y + l[24].y) / 2) * ch);
-      });
-
-      const smoothWin = Math.max(2, Math.round(sampleFps / 30));
-      const smoothWin3D = Math.max(3, Math.round(sampleFps / 20));
-      const sPelvis = smoothArray(unwrapAngles(pelvisArr), smoothWin3D);
-      const sTorso = smoothArray(unwrapAngles(torsoArr), smoothWin3D);
-      const sElbow = smoothArray(elbowArr, smoothWin);
-      const sShoulder = smoothArray(unwrapAngles(shoulderArr), smoothWin);
-      const sHipX = smoothArray(hipCxArr, smoothWin);
-      const sHipY = smoothArray(hipCyArr, smoothWin);
-
-      let autoMaxHandKmh = 0;
-      let autoRelIdx = Math.floor(analyzedFrames.length * 0.65);
-
-      for (let i = 0; i < analyzedFrames.length; i++) {
-        if (i > 0 && analyzedFrames[i].wristPt && analyzedFrames[i - 1].wristPt) {
-          const p0 = analyzedFrames[i - 1].wristPt;
-          const p1 = analyzedFrames[i].wristPt;
-          const distM = Math.hypot(p1.x - p0.x, p1.y - p0.y) * metersPerPx;
-          const kmh = (distM / dt) * 3.6;
-          analyzedFrames[i].wristSpeedKmh = kmh;
-          if (kmh > autoMaxHandKmh && kmh < 160) {
-            autoMaxHandKmh = kmh;
-            autoRelIdx = i;
-          }
-        } else {
-          analyzedFrames[i].wristSpeedKmh = 0;
-        }
+        // Forward + backward pass = zero-phase lag
+        const fwd = pass(arr);
+        const bwd = pass(fwd.slice().reverse()).reverse();
+        return bwd;
       }
 
-      const maxIdx = analyzedFrames.length - 1;
-      let klIdx, fsIdx, merIdx, relIdx;
+      // Centripetal Catmull-Rom (alpha = 0.5) evaluation for 16 micro-segments per interval
+      function evalCentripetalCatmullRom(p0, p1, p2, p3, u) {
+        const alpha = 0.5;
+        const dist = (a, b) => Math.max(1e-4, Math.hypot(b.x - a.x, b.y - a.y));
+        const t0 = 0;
+        const t1 = t0 + Math.pow(dist(p0, p1), alpha);
+        const t2 = t1 + Math.pow(dist(p1, p2), alpha);
+        const t3 = t2 + Math.pow(dist(p2, p3), alpha);
+        const t = lerp(t1, t2, u);
 
-      if (manualKf && manualKf.REL !== undefined) {
-        klIdx = Math.max(0, Math.min(maxIdx, manualKf.KL));
-        fsIdx = Math.max(0, Math.min(maxIdx, manualKf.FS));
-        merIdx = Math.max(0, Math.min(maxIdx, manualKf.MER));
-        relIdx = Math.max(0, Math.min(maxIdx, manualKf.REL));
-      } else {
-        relIdx = autoRelIdx;
-        klIdx = Math.max(0, relIdx - Math.round(0.65 * sampleFps));
-        let minKneeY = Infinity;
-        for (let i = Math.max(0, relIdx - Math.round(1.1 * sampleFps)); i < Math.max(1, relIdx - Math.round(0.2 * sampleFps)); i++) {
-          const lms = analyzedFrames[i].lms;
-          if (lms && lms[leadKneeIdx].y < minKneeY) {
-            minKneeY = lms[leadKneeIdx].y;
-            klIdx = i;
+        const mix = (a, b, ta, tb) => {
+          const d = Math.max(1e-5, tb - ta);
+          const w1 = (tb - t) / d, w2 = (t - ta) / d;
+          return { x: a.x * w1 + b.x * w2, y: a.y * w1 + b.y * w2 };
+        };
+
+        const A1 = mix(p0, p1, t0, t1);
+        const A2 = mix(p1, p2, t1, t2);
+        const A3 = mix(p2, p3, t2, t3);
+        const B1 = mix(A1, A2, t0, t2);
+        const B2 = mix(A2, A3, t1, t3);
+        return mix(B1, B2, t1, t2);
+      }
+
+      /**
+       * Builds a continuous, silky-smooth Catmull-Rom wrist spline from startIdx..stopIdx.
+       * 1) Interpolates missing/low-visibility (<0.45) frames and rejects jump outliers.
+       * 2) Applies zero-phase bidirectional Gaussian smoothing (adaptive sigma).
+       * 3) Computes Catmull-Rom tangents across the ENTIRE curve before coloring by phase.
+       */
+      function buildSmoothWristCurve(rawPoints, fps, sampleStep = 1, subdivisions = 16) {
+        const n = rawPoints.length;
+        if (n < 2) return [];
+
+        // Step A: Fill missing / low-confidence points via linear interpolation
+        const valid = rawPoints.map((p) => (p && p.ok ? { x: p.x, y: p.y, frame: p.frame } : null));
+        for (let i = 0; i < n; i++) {
+          if (valid[i]) continue;
+          let prev = i - 1; while (prev >= 0 && !valid[prev]) prev--;
+          let next = i + 1; while (next < n && !valid[next]) next++;
+          if (prev >= 0 && next < n) {
+            const ratio = (i - prev) / (next - prev);
+            valid[i] = {
+              x: lerp(valid[prev].x, valid[next].x, ratio),
+              y: lerp(valid[prev].y, valid[next].y, ratio),
+              frame: rawPoints[i].frame
+            };
+          } else if (prev >= 0) {
+            valid[i] = { x: valid[prev].x, y: valid[prev].y, frame: rawPoints[i].frame };
+          } else if (next < n) {
+            valid[i] = { x: valid[next].x, y: valid[next].y, frame: rawPoints[i].frame };
           }
         }
-        fsIdx = Math.max(klIdx + 1, relIdx - Math.round(0.14 * sampleFps));
-        merIdx = Math.max(fsIdx, relIdx - Math.max(2, Math.round(0.04 * sampleFps)));
-      }
+        const pts = valid.filter(Boolean);
+        if (pts.length < 2) return [];
 
-      keyframes = { KL: klIdx, FS: fsIdx, MER: merIdx, REL: relIdx };
-
-      // 找出放球點後「第一個」手腕最低點（一過底部開始反彈上揚就立刻截斷）
-      const ftSearchEnd = Math.min(maxIdx, relIdx + Math.round(0.4 * sampleFps));
-      const relY = analyzedFrames[relIdx]?.wristPt?.y ?? 0;
-      let lowestY = relY;
-      let lowestIdx = relIdx;
-      let riseCount = 0;
-
-      for (let i = relIdx + 1; i <= ftSearchEnd; i++) {
-        const pt = analyzedFrames[i].wristPt;
-        if (!pt) continue;
-        if (pt.y > lowestY) {
-          lowestY = pt.y;
-          lowestIdx = i;
-          riseCount = 0;
-        } else if (lowestY - relY > medianPx * 0.08 && pt.y < lowestY - medianPx * 0.01) {
-          riseCount++;
-          if (riseCount >= 2) break;
+        // Reject single-frame MediaPipe jump outliers
+        for (let i = 1; i < pts.length - 1; i++) {
+          const dPrev = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+          const dNext = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+          const dSpan = Math.hypot(pts[i + 1].x - pts[i - 1].x, pts[i + 1].y - pts[i - 1].y);
+          if (dPrev > dSpan * 1.45 && dNext > dSpan * 1.45) {
+            pts[i].x = (pts[i - 1].x + pts[i + 1].x) * 0.5;
+            pts[i].y = (pts[i - 1].y + pts[i + 1].y) * 0.5;
+          }
         }
-      }
-      trajectoryEndIdx = lowestIdx;
 
-      const baseStart = Math.min(fsIdx, relIdx);
-      const baseEnd = Math.max(fsIdx, relIdx);
-      const winStart = Math.max(1, baseStart - Math.round(0.15 * sampleFps));
-      const winEnd = Math.min(maxIdx, baseEnd + Math.round(0.05 * sampleFps));
+        // Step B: Zero-phase bidirectional Gaussian smoothing (adaptive sigma)
+        const baseSigma = Math.max(1.2, (fps / 60) * 1.45 + (sampleStep - 1) * 0.65);
+        const xs = applyBidirectionalGaussian(pts.map(p => p.x), baseSigma);
+        const ys = applyBidirectionalGaussian(pts.map(p => p.y), baseSigma);
+        const smoothPts = pts.map((p, i) => ({ x: xs[i], y: ys[i], frame: p.frame }));
 
-      let peakPelvis = 0, peakTorso = 0, peakElbow = 0, peakShoulder = 0;
-      let peakPelvisIdx = winStart, peakTorsoIdx = winStart, peakElbowIdx = winStart, peakShoulderIdx = winStart;
-      let maxHandKmh = 0, maxBodyKmh = 0;
-
-      for (let i = winStart; i <= winEnd; i++) {
-        if (analyzedFrames[i].wristSpeedKmh > maxHandKmh && analyzedFrames[i].wristSpeedKmh < 160) {
-          maxHandKmh = analyzedFrames[i].wristSpeedKmh;
-        }
-        if (sHipX[i] !== null && sHipX[i - 1] !== null) {
-          const bDistM = Math.hypot(sHipX[i] - sHipX[i - 1], sHipY[i] - sHipY[i - 1]) * metersPerPx;
-          const bKmh = (bDistM / dt) * 3.6;
-          if (bKmh > maxBodyKmh && bKmh < 25) maxBodyKmh = bKmh;
-        }
-        if (sPelvis[i] !== null && sPelvis[i - 1] !== null) {
-          const v = Math.min(950, Math.abs(sPelvis[i] - sPelvis[i - 1]) / dt);
-          if (v > peakPelvis) { peakPelvis = v; peakPelvisIdx = i; }
-        }
-        if (sTorso[i] !== null && sTorso[i - 1] !== null) {
-          const v = Math.min(1300, Math.abs(sTorso[i] - sTorso[i - 1]) / dt);
-          if (v > peakTorso) { peakTorso = v; peakTorsoIdx = i; }
-        }
-        if (sElbow[i] !== null && sElbow[i - 1] !== null) {
-          const v = Math.min(2400, Math.abs(sElbow[i] - sElbow[i - 1]) / dt);
-          if (v > peakElbow) { peakElbow = v; peakElbowIdx = i; }
-        }
-        if (sShoulder[i] !== null && sShoulder[i - 1] !== null) {
-          const v = Math.min(3000, Math.abs(sShoulder[i] - sShoulder[i - 1]) / dt);
-          if (v > peakShoulder) { peakShoulder = v; peakShoulderIdx = i; }
-        }
-      }
-
-      const seq = [
-        { name: "骨盆", idealRank: 1, val: Math.round(peakPelvis), idx: peakPelvisIdx },
-        { name: "軀幹", idealRank: 2, val: Math.round(peakTorso), idx: peakTorsoIdx },
-        { name: "手肘", idealRank: 3, val: Math.round(peakElbow), idx: peakElbowIdx },
-        { name: "肩膀", idealRank: 4, val: Math.round(peakShoulder), idx: peakShoulderIdx }
-      ];
-
-      const sortedByTime = [...seq].sort((a, b) => (a.idx - b.idx) || (a.idealRank - b.idealRank));
-      const firstPeakIdx = sortedByTime[0].idx;
-      sortedByTime.forEach((item, rankIdx) => {
-        item.actualRank = rankIdx + 1;
-        item.relMs = Math.round((item.idx - firstPeakIdx) * dt * 1000);
-      });
-
-      const torsoVsPelvisMs = Math.round((peakTorsoIdx - peakPelvisIdx) * dt * 1000);
-      const isIdeal = sortedByTime.every(item => item.actualRank === item.idealRank);
-      let diagText = "";
-      if (isIdeal) {
-        diagText = `順序理想（軀幹晚骨盆 ${torsoVsPelvisMs}ms）`;
-      } else if (torsoVsPelvisMs < 0) {
-        diagText = `提早開肩：軀幹比骨盆早 ${Math.abs(torsoVsPelvisMs)}ms`;
-      } else {
-        diagText = `實際順序：${sortedByTime.map(x => x.name).join("→")}`;
-      }
-
-      let relHeightCm = 0, relExtCm = 0;
-      const relFrame = analyzedFrames[relIdx];
-      if (relFrame?.lms && relFrame.wristPt) {
-        const l = relFrame.lms;
-        const groundY = Math.max(l[27].y, l[28].y, l[31].y, l[32].y) * ch;
-        relHeightCm = Math.max(0, (groundY - relFrame.wristPt.y) * metersPerPx * 100);
-
-        const rubberX = l[trailAnkleIdx].x * cw;
-        relExtCm = Math.abs(relFrame.wristPt.x - rubberX) * metersPerPx * 100;
-      }
-
-      summaryMetrics = {
-        seq,
-        isIdeal,
-        diagText,
-        handSpeed: Math.round(maxHandKmh),
-        bodyVel: maxBodyKmh.toFixed(1),
-        relHeight: Math.round(relHeightCm),
-        relExt: Math.round(relExtCm)
-      };
-    }
-
-    function renderKeyframeMarkers() {
-      const total = Math.max(1, analyzedFrames.length - 1);
-      const colors = { KL: "#38bdf8", FS: "#facc15", MER: "#ef4444", REL: "#ffffff" };
-      kfMarkers.innerHTML = Object.entries(keyframes)
-        .map(([k, idx]) => {
-          const pct = (idx / total) * 100;
-          return `<div class="kf-mark" style="left:${pct}%;background:${colors[k]};"></div>`;
-        })
-        .join("");
-    }
-
-    function renderHud() {
-      if (!summaryMetrics) return;
-      ksList.innerHTML = summaryMetrics.seq
-        .map((item) => {
-          const isMismatch = item.actualRank !== item.idealRank;
-          return `
-            <div class="ks-row">
-              <div class="ks-left">
-                <span class="ks-badge ${isMismatch ? "warn" : ""}">${item.actualRank}</span>
-                ${item.name}
-              </div>
-              <div class="ks-right">
-                <span class="ks-val">${item.val}°/秒</span>
-                <span class="ks-ms">+${item.relMs}ms</span>
-              </div>
-            </div>
-          `;
-        }).join("");
-
-      ksDiag.textContent = summaryMetrics.diagText;
-      ksDiag.className = "ks-diag" + (summaryMetrics.isIdeal ? " good" : "");
-
-      valHandSpeed.textContent = summaryMetrics.handSpeed || "--";
-      valBodyVel.textContent = summaryMetrics.bodyVel || "--";
-      valRelHeight.textContent = summaryMetrics.relHeight || "--";
-      valRelExt.textContent = summaryMetrics.relExt || "--";
-
-      const labelMap = { KL: "抬腳", FS: "著地", MER: "最大外旋", REL: "放球點" };
-      const clsMap = { KL: "", FS: "", MER: "mer", REL: "rel" };
-
-      kfButtons.innerHTML = Object.entries(keyframes)
-        .map(([k, idx]) => `
-          <span class="kf-group ${clsMap[k]}">
-            <button class="kf-chip" data-jump="${idx}" title="跳至${labelMap[k]}">${labelMap[k]} (${idx})</button>
-            <button class="kf-set" data-set="${k}" title="將目前影格設為${labelMap[k]}">設為此格</button>
-          </span>
-        `)
-        .join("");
-
-      kfButtons.querySelectorAll(".kf-chip").forEach(btn => {
-        btn.addEventListener("click", () => {
-          stopPlayback();
-          currentIdx = parseInt(btn.dataset.jump, 10);
-          scrubber.value = currentIdx;
-          seekAndRender(currentIdx);
-        });
-      });
-
-      kfButtons.querySelectorAll(".kf-set").forEach(btn => {
-        btn.addEventListener("click", () => {
-          stopPlayback();
-          const key = btn.dataset.set;
-          keyframes[key] = currentIdx;
-          computeBiomechanics(lastCw, lastCh, 1 / sampleFps, keyframes);
-          renderHud();
-          drawOverlay(currentIdx);
-          specPill.textContent = `已校準${labelMap[key]} → ${currentIdx}`;
-        });
-      });
-
-      renderKeyframeMarkers();
-    }
-
-    function phaseToColor(frameIdx) {
-      const merIdx = keyframes.MER ?? Infinity;
-      const relIdx = keyframes.REL ?? Infinity;
-      if (frameIdx < merIdx) return "#fde047";
-      if (frameIdx <= relIdx) return "#ef4444";
-      return "#a855f7";
-    }
-
-    function roundRectPath(c, x, y, w, h, r) {
-      c.beginPath();
-      c.moveTo(x + r, y);
-      c.arcTo(x + w, y, x + w, y + h, r);
-      c.arcTo(x + w, y + h, x, y + h, r);
-      c.arcTo(x, y + h, x, y, r);
-      c.arcTo(x, y, x + w, y, r);
-      c.closePath();
-    }
-
-    function drawHudOnCanvas(targetCtx, cw, ch) {
-      if (!summaryMetrics) return;
-      const scale = Math.max(0.65, Math.min(1.15, cw / 960));
-      const pad = Math.round(14 * scale);
-      const panelW = Math.round(230 * scale);
-      const x = cw - panelW - pad;
-      let y = pad;
-
-      targetCtx.save();
-
-      const card1H = Math.round(162 * scale);
-      roundRectPath(targetCtx, x, y, panelW, card1H, 10 * scale);
-      targetCtx.fillStyle = "rgba(30, 41, 59, 0.72)";
-      targetCtx.fill();
-      targetCtx.strokeStyle = "rgba(255,255,255,0.28)";
-      targetCtx.lineWidth = 1.2;
-      targetCtx.stroke();
-
-      targetCtx.fillStyle = "#ffffff";
-      targetCtx.font = `800 ${Math.round(13 * scale)}px sans-serif`;
-      targetCtx.textAlign = "center";
-      targetCtx.fillText("動力鏈發力順序 (3D)", x + panelW / 2, y + Math.round(22 * scale));
-
-      summaryMetrics.seq.forEach((item, i) => {
-        const rowY = y + Math.round((46 + i * 24) * scale);
-        const isMismatch = item.actualRank !== item.idealRank;
-
-        targetCtx.beginPath();
-        targetCtx.arc(x + Math.round(18 * scale), rowY - Math.round(4 * scale), Math.round(9 * scale), 0, Math.PI * 2);
-        targetCtx.fillStyle = isMismatch ? "#ea580c" : "#2563eb";
-        targetCtx.fill();
-
-        targetCtx.fillStyle = "#ffffff";
-        targetCtx.font = `800 ${Math.round(11 * scale)}px sans-serif`;
-        targetCtx.textAlign = "center";
-        targetCtx.fillText(String(item.actualRank), x + Math.round(18 * scale), rowY);
-
-        targetCtx.textAlign = "left";
-        targetCtx.font = `700 ${Math.round(13 * scale)}px sans-serif`;
-        targetCtx.fillText(item.name, x + Math.round(33 * scale), rowY);
-
-        targetCtx.textAlign = "right";
-        targetCtx.fillText(`${item.val}°/秒  +${item.relMs}ms`, x + panelW - Math.round(10 * scale), rowY);
-      });
-
-      targetCtx.fillStyle = summaryMetrics.isIdeal ? "#bbf7d0" : "#fef08a";
-      targetCtx.font = `700 ${Math.round(11 * scale)}px sans-serif`;
-      targetCtx.textAlign = "center";
-      targetCtx.fillText(summaryMetrics.diagText, x + panelW / 2, y + card1H - Math.round(10 * scale));
-
-      y += card1H + Math.round(8 * scale);
-
-      const gap = Math.round(8 * scale);
-      const boxW = (panelW - gap) / 2;
-      const boxH = Math.round(68 * scale);
-      const items = [
-        { label: "手腕速度", val: summaryMetrics.handSpeed || "--", unit: "公里/時" },
-        { label: "身體前衝", val: summaryMetrics.bodyVel || "--", unit: "公里/時" },
-        { label: "放球高度", val: summaryMetrics.relHeight || "--", unit: "公分" },
-        { label: "放球延伸", val: summaryMetrics.relExt || "--", unit: "公分" }
-      ];
-
-      items.forEach((it, idx) => {
-        const col = idx % 2;
-        const row = Math.floor(idx / 2);
-        const bx = x + col * (boxW + gap);
-        const by = y + row * (boxH + gap);
-
-        roundRectPath(targetCtx, bx, by, boxW, boxH, 10 * scale);
-        targetCtx.fillStyle = "rgba(30, 41, 59, 0.72)";
-        targetCtx.fill();
-        targetCtx.strokeStyle = "rgba(255,255,255,0.28)";
-        targetCtx.stroke();
-
-        targetCtx.textAlign = "center";
-        targetCtx.fillStyle = "rgba(255,255,255,0.92)";
-        targetCtx.font = `700 ${Math.round(11 * scale)}px sans-serif`;
-        targetCtx.fillText(it.label, bx + boxW / 2, by + Math.round(18 * scale));
-
-        targetCtx.fillStyle = "#ffffff";
-        targetCtx.font = `800 ${Math.round(22 * scale)}px sans-serif`;
-        targetCtx.fillText(String(it.val), bx + boxW / 2, by + Math.round(44 * scale));
-
-        targetCtx.fillStyle = "rgba(255,255,255,0.85)";
-        targetCtx.font = `700 ${Math.round(10 * scale)}px sans-serif`;
-        targetCtx.fillText(it.unit, bx + boxW / 2, by + Math.round(60 * scale));
-      });
-
-      targetCtx.restore();
-    }
-
-    function drawOverlay(idx, opts = null, targetCtx = ctx) {
-      const f = analyzedFrames[idx];
-      if (!f) return;
-
-      const showSkeleton = opts ? opts.showSkeleton : chkLiveSkeleton.checked;
-      const showTrajectory = opts ? opts.showTrajectory : chkLiveTrajectory.checked;
-      const showHud = opts ? opts.showHud : false;
-
-      const cw = targetCtx.canvas.width;
-      const ch = targetCtx.canvas.height;
-      targetCtx.clearRect(0, 0, cw, ch);
-      targetCtx.drawImage(procVideo, 0, 0, cw, ch);
-
-      if (showTrajectory) {
-        const pts = [];
-        const drawStart = keyframes.KL ?? 0;
-        const drawLimit = Math.min(idx, trajectoryEndIdx);
-        for (let i = drawStart; i <= drawLimit; i++) {
-          if (analyzedFrames[i].wristPt) {
-            pts.push({
-              x: analyzedFrames[i].wristPt.x,
-              y: analyzedFrames[i].wristPt.y,
-              frameIdx: i
+        // Step C: Centripetal Catmull-Rom Spline with 16 micro-segments per interval
+        const dense = [];
+        for (let i = 0; i < smoothPts.length - 1; i++) {
+          const p0 = smoothPts[Math.max(0, i - 1)];
+          const p1 = smoothPts[i];
+          const p2 = smoothPts[i + 1];
+          const p3 = smoothPts[Math.min(smoothPts.length - 1, i + 2)];
+          for (let s = 0; s < subdivisions; s++) {
+            const u = s / subdivisions;
+            const pt = evalCentripetalCatmullRom(p0, p1, p2, p3, u);
+            dense.push({
+              x: pt.x,
+              y: pt.y,
+              frame: lerp(p1.frame, p2.frame, u)
             });
           }
         }
+        const last = smoothPts[smoothPts.length - 1];
+        dense.push({ x: last.x, y: last.y, frame: last.frame });
+        return dense;
+      }
 
-        const maxGap = Math.max(15, Math.round(sampleFps * 0.4));
-        targetCtx.lineWidth = Math.max(2, cw * 0.0024);
-        targetCtx.lineCap = "round";
-        targetCtx.lineJoin = "round";
+      // ==========================================================================
+      // 1B. WRIST LOWEST-POINT DETECTION ALGORITHM (3-FRAME SMOOTHED)
+      // ==========================================================================
+      function computeLowestWristFrame(poses, releaseFrame, handedness, fps) {
+        const total = poses.length;
+        if (!total || releaseFrame >= total - 1) return Math.max(0, total - 1);
+        const wriIdx = getSideIndices(handedness).throwWri;
 
-        for (let i = 1; i < pts.length; i++) {
-          const pPrev = pts[i - 1];
-          const pCurr = pts[i];
-          if (pCurr.frameIdx - pPrev.frameIdx > maxGap) continue;
+        const rawY = new Array(total);
+        let lastY = 0.5;
+        for (let i = 0; i < total; i++) {
+          const lm = poses[i]?.landmarks;
+          if (lm && lm[wriIdx]) { rawY[i] = lm[wriIdx].y; lastY = lm[wriIdx].y; }
+          else rawY[i] = lastY;
+        }
 
-          targetCtx.beginPath();
-          targetCtx.strokeStyle = phaseToColor(pCurr.frameIdx);
+        const smoothY = new Array(total);
+        for (let i = 0; i < total; i++) {
+          smoothY[i] = (rawY[Math.max(0, i - 1)] + rawY[i] + rawY[Math.min(total - 1, i + 1)]) / 3;
+        }
 
-          if (i < pts.length - 1 && (pts[i + 1].frameIdx - pCurr.frameIdx <= maxGap)) {
-            const mid1x = (pPrev.x + pCurr.x) / 2;
-            const mid1y = (pPrev.y + pCurr.y) / 2;
-            const mid2x = (pCurr.x + pts[i + 1].x) / 2;
-            const mid2y = (pCurr.y + pts[i + 1].y) / 2;
-            targetCtx.moveTo(mid1x, mid1y);
-            targetCtx.quadraticCurveTo(pCurr.x, pCurr.y, mid2x, mid2y);
+        const relY = smoothY[clamp(releaseFrame, 0, total - 1)];
+        const windowEnd = Math.min(total - 1, releaseFrame + Math.round(fps * 0.85));
+        const minPast = Math.max(3, Math.round(fps * 0.05));
+
+        let maxY = relY;
+        let lowest = clamp(releaseFrame + 1, 0, total - 1);
+        let rebound = 0;
+
+        for (let i = releaseFrame + 1; i <= windowEnd; i++) {
+          const y = smoothY[i];
+          if (y > maxY) {
+            maxY = y;
+            lowest = i;
+            rebound = 0;
+          } else if (i - releaseFrame >= minPast && maxY > relY + 0.03 && (maxY - y) >= 0.02) {
+            rebound++;
+            if (rebound >= 2) break;
           } else {
-            targetCtx.moveTo(pPrev.x, pPrev.y);
-            targetCtx.lineTo(pCurr.x, pCurr.y);
+            rebound = 0;
           }
-          targetCtx.stroke();
         }
+        return lowest;
       }
 
-      if (showSkeleton && f.lms) {
-        const l = f.lms;
-        targetCtx.strokeStyle = "rgba(255, 255, 255, 0.92)";
-        targetCtx.lineWidth = Math.max(1.5, cw * 0.0016);
+      // ==========================================================================
+      // 2. BUILT-IN 60FPS SYNTHETIC DEMO PITCH (180 FRAMES, RHP / LHP)
+      // ==========================================================================
+      function generateDemoPitch(hand = state.config.hand) {
+        const fps = 60, duration = 3.0, totalFrames = 180;
+        const isLHP = hand === 'LHP';
 
-        for (const [a, b] of CONNECTIONS) {
-          if ((l[a].visibility ?? 1) < 0.25 || (l[b].visibility ?? 1) < 0.25) continue;
-          targetCtx.beginPath();
-          targetCtx.moveTo(l[a].x * cw, l[a].y * ch);
-          targetCtx.lineTo(l[b].x * cw, l[b].y * ch);
-          targetCtx.stroke();
+        const keyPoses = [
+          { t: 0.00, hip: [0.27, 0.56], sh: [0.27, 0.34], head: [0.28, 0.25], lKnee: [0.29, 0.70], lAnk: [0.29, 0.85], rKnee: [0.25, 0.70], rAnk: [0.25, 0.85], rElb: [0.30, 0.45], rWri: [0.33, 0.42], lElb: [0.30, 0.45], lWri: [0.33, 0.42] },
+          { t: 0.70, hip: [0.27, 0.55], sh: [0.26, 0.33], head: [0.27, 0.24], lKnee: [0.35, 0.49], lAnk: [0.34, 0.66], rKnee: [0.26, 0.70], rAnk: [0.25, 0.85], rElb: [0.29, 0.44], rWri: [0.32, 0.41], lElb: [0.30, 0.44], lWri: [0.33, 0.41] },
+          { t: 1.05, hip: [0.34, 0.58], sh: [0.32, 0.36], head: [0.33, 0.27], lKnee: [0.43, 0.61], lAnk: [0.44, 0.76], rKnee: [0.30, 0.72], rAnk: [0.25, 0.85], rElb: [0.27, 0.49], rWri: [0.25, 0.60], lElb: [0.38, 0.44], lWri: [0.44, 0.43] },
+          { t: 1.35, hip: [0.44, 0.60], sh: [0.41, 0.39], head: [0.42, 0.30], lKnee: [0.55, 0.68], lAnk: [0.58, 0.82], rKnee: [0.36, 0.73], rAnk: [0.26, 0.85], rElb: [0.33, 0.43], rWri: [0.27, 0.45], lElb: [0.49, 0.42], lWri: [0.56, 0.41] },
+          { t: 1.60, hip: [0.52, 0.61], sh: [0.50, 0.40], head: [0.51, 0.31], lKnee: [0.64, 0.71], lAnk: [0.67, 0.85], rKnee: [0.41, 0.74], rAnk: [0.27, 0.85], rElb: [0.41, 0.40], rWri: [0.40, 0.26], lElb: [0.58, 0.44], lWri: [0.64, 0.45] },
+          { t: 1.75, hip: [0.57, 0.60], sh: [0.58, 0.39], head: [0.59, 0.30], lKnee: [0.66, 0.71], lAnk: [0.67, 0.85], rKnee: [0.48, 0.73], rAnk: [0.36, 0.83], rElb: [0.55, 0.35], rWri: [0.48, 0.28], lElb: [0.58, 0.49], lWri: [0.56, 0.53] },
+          { t: 1.83, hip: [0.59, 0.59], sh: [0.65, 0.40], head: [0.67, 0.31], lKnee: [0.67, 0.71], lAnk: [0.67, 0.85], rKnee: [0.53, 0.72], rAnk: [0.43, 0.80], rElb: [0.70, 0.32], rWri: [0.76, 0.23], lElb: [0.60, 0.50], lWri: [0.58, 0.54] },
+          { t: 2.05, hip: [0.63, 0.59], sh: [0.72, 0.45], head: [0.74, 0.38], lKnee: [0.67, 0.71], lAnk: [0.67, 0.85], rKnee: [0.59, 0.67], rAnk: [0.49, 0.72], rElb: [0.76, 0.51], rWri: [0.73, 0.64], lElb: [0.64, 0.52], lWri: [0.62, 0.57] },
+          { t: 2.27, hip: [0.65, 0.59], sh: [0.73, 0.47], head: [0.75, 0.41], lKnee: [0.67, 0.71], lAnk: [0.67, 0.85], rKnee: [0.59, 0.62], rAnk: [0.50, 0.64], rElb: [0.70, 0.58], rWri: [0.63, 0.69], lElb: [0.65, 0.53], lWri: [0.64, 0.57] },
+          { t: 2.65, hip: [0.66, 0.58], sh: [0.70, 0.39], head: [0.72, 0.30], lKnee: [0.67, 0.71], lAnk: [0.67, 0.85], rKnee: [0.62, 0.70], rAnk: [0.60, 0.85], rElb: [0.67, 0.47], rWri: [0.71, 0.45], lElb: [0.68, 0.47], lWri: [0.70, 0.45] },
+          { t: 3.00, hip: [0.66, 0.58], sh: [0.69, 0.38], head: [0.71, 0.29], lKnee: [0.67, 0.71], lAnk: [0.67, 0.85], rKnee: [0.62, 0.70], rAnk: [0.60, 0.85], rElb: [0.68, 0.46], rWri: [0.72, 0.43], lElb: [0.69, 0.46], lWri: [0.72, 0.43] }
+        ];
+
+        const poses = [];
+        for (let i = 0; i < totalFrames; i++) {
+          const t = i / fps;
+          let p0 = keyPoses[0], p1 = keyPoses[keyPoses.length - 1];
+          for (let k = 0; k < keyPoses.length - 1; k++) {
+            if (t >= keyPoses[k].t && t <= keyPoses[k + 1].t) { p0 = keyPoses[k]; p1 = keyPoses[k + 1]; break; }
+          }
+          const a = smoothstep((t - p0.t) / Math.max(1e-4, p1.t - p0.t));
+          const ip = (k) => [lerp(p0[k][0], p1[k][0], a), lerp(p0[k][1], p1[k][1], a)];
+
+          const hip = ip('hip'), sh = ip('sh'), head = ip('head');
+          const lKnee = ip('lKnee'), lAnk = ip('lAnk'), rKnee = ip('rKnee'), rAnk = ip('rAnk');
+          const rElb = ip('rElb'), rWri = ip('rWri'), lElb = ip('lElb'), lWri = ip('lWri');
+
+          const shSpread = lerp(0.017, 0.025, Math.sin(clamp((t - 1.48) / 0.35, 0, 1) * Math.PI));
+          const hipSpread = lerp(0.015, 0.021, Math.sin(clamp((t - 1.35) / 0.35, 0, 1) * Math.PI));
+
+          const pt = (xy) => ({ x: xy[0], y: xy[1], z: 0, visibility: 0.99 });
+          const lms = Array.from({ length: 33 }, () => pt(hip));
+          lms[LM.NOSE] = pt([head[0] + 0.012, head[1]]);
+          lms[LM.L_SH] = pt([sh[0] + shSpread, sh[1] - 0.004]);
+          lms[LM.R_SH] = pt([sh[0] - shSpread, sh[1] + 0.004]);
+          lms[LM.L_ELB] = pt(lElb); lms[LM.R_ELB] = pt(rElb);
+          lms[LM.L_WRI] = pt(lWri); lms[LM.R_WRI] = pt(rWri);
+          lms[LM.L_HIP] = pt([hip[0] + hipSpread, hip[1]]);
+          lms[LM.R_HIP] = pt([hip[0] - hipSpread, hip[1]]);
+          lms[LM.L_KNEE] = pt(lKnee); lms[LM.R_KNEE] = pt(rKnee);
+          lms[LM.L_ANK] = pt(lAnk); lms[LM.R_ANK] = pt(rAnk);
+
+          if (isLHP) {
+            const mirrored = lms.map(p => ({ x: 1 - p.x, y: p.y, z: p.z, visibility: p.visibility }));
+            [[LM.L_SH, LM.R_SH], [LM.L_ELB, LM.R_ELB], [LM.L_WRI, LM.R_WRI], [LM.L_HIP, LM.R_HIP], [LM.L_KNEE, LM.R_KNEE], [LM.L_ANK, LM.R_ANK]].forEach(([ai, bi]) => {
+              const tmp = mirrored[ai]; mirrored[ai] = mirrored[bi]; mirrored[bi] = tmp;
+            });
+            poses.push({ t, landmarks: mirrored });
+          } else {
+            poses.push({ t, landmarks: lms });
+          }
         }
+        return { poses, duration, totalFrames };
+      }
 
-        targetCtx.fillStyle = "#ffffff";
-        const keyJoints = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
-        const jointRadius = Math.max(2.2, cw * 0.0022);
-        for (const j of keyJoints) {
-          if ((l[j].visibility ?? 1) < 0.25) continue;
-          targetCtx.beginPath();
-          targetCtx.arc(l[j].x * cw, l[j].y * ch, jointRadius, 0, Math.PI * 2);
-          targetCtx.fill();
+      // ==========================================================================
+      // 3. BIOMECHANICS TIME-SERIES & DIAGNOSTICS ENGINE
+      // ==========================================================================
+      function computeAllSeries() {
+        const poses = state.poses;
+        const n = poses.length;
+        const side = getSideIndices();
+        const aspect = state.media.aspect || (16 / 9);
+        const fps = state.config.fps;
+
+        // Estimate cm per normalized Y unit from early upright frames
+        let estHeightNorm = 0;
+        for (let i = 0; i < Math.min(18, n); i++) {
+          const lm = poses[i]?.landmarks;
+          if (!lm) continue;
+          const footY = Math.max(lm[LM.L_ANK].y, lm[LM.R_ANK].y);
+          estHeightNorm = Math.max(estHeightNorm, (footY - lm[LM.NOSE].y) * 1.13);
         }
+        if (estHeightNorm < 0.15) estHeightNorm = 0.62;
+        const cmPerNorm = state.config.heightCm / estHeightNorm;
+        state.series.cmPerNorm = cmPerNorm;
 
-        const px = ((l[23].x + l[24].x) / 2) * cw;
-        const py = ((l[23].y + l[24].y) / 2) * ch;
-        const r = Math.max(5, cw * 0.005);
-        targetCtx.strokeStyle = "#ffffff";
-        targetCtx.lineWidth = 1.5;
-        targetCtx.beginPath();
-        targetCtx.arc(px, py, r, 0, Math.PI * 2);
-        targetCtx.moveTo(px - r * 1.5, py); targetCtx.lineTo(px + r * 1.5, py);
-        targetCtx.moveTo(px, py - r * 1.5); targetCtx.lineTo(px, py + r * 1.5);
-        targetCtx.stroke();
-      }
+        const wristRelCm = new Array(n);
+        const rawSpeed = new Array(n).fill(0);
+        const elbowDeg = new Array(n).fill(0);
+        const shoulderDeg = new Array(n).fill(0);
+        const kneeDeg = new Array(n).fill(0);
+        const trunkDeg = new Array(n).fill(0);
 
-      if (showHud) {
-        drawHudOnCanvas(targetCtx, cw, ch);
-      }
-
-      if (targetCtx === ctx) {
-        frameInfo.textContent = `${idx}/${analyzedFrames.length - 1} (${f.timeSec.toFixed(2)}s)`;
-      }
-    }
-
-    function seekAndRender(idx) {
-      const f = analyzedFrames[idx];
-      if (!f) return;
-      procVideo.onseeked = () => {
-        if (!isPlaying && !isExporting) drawOverlay(idx);
-      };
-      procVideo.currentTime = f.timeSec;
-    }
-
-    function stepFrame(delta) {
-      if (!analyzedFrames.length || isExporting) return;
-      stopPlayback();
-      currentIdx = Math.max(0, Math.min(analyzedFrames.length - 1, currentIdx + delta));
-      scrubber.value = currentIdx;
-      seekAndRender(currentIdx);
-    }
-
-    btnPrevFrame.addEventListener("click", () => stepFrame(-1));
-    btnNextFrame.addEventListener("click", () => stepFrame(1));
-
-    function stopPlayback() {
-      isPlaying = false;
-      btnPlay.textContent = "▶";
-      procVideo.pause();
-      if (playRaf) cancelAnimationFrame(playRaf);
-    }
-
-    chkLiveSkeleton.addEventListener("change", () => {
-      if (!isPlaying && analyzedFrames.length) drawOverlay(currentIdx);
-    });
-    chkLiveTrajectory.addEventListener("change", () => {
-      if (!isPlaying && analyzedFrames.length) drawOverlay(currentIdx);
-    });
-    chkLiveHud.addEventListener("change", () => {
-      if (analyzedFrames.length) {
-        hudRight.style.display = chkLiveHud.checked ? "flex" : "none";
-      }
-    });
-
-    speedSelect.addEventListener("change", () => {
-      playbackSpeed = parseFloat(speedSelect.value) || 0.5;
-      if (isPlaying) {
-        try { procVideo.playbackRate = Math.max(0.25, playbackSpeed); } catch (e) {}
-      }
-    });
-
-    btnPlay.addEventListener("click", () => {
-      if (!analyzedFrames.length || isExporting) return;
-      if (isPlaying) {
-        stopPlayback();
-      } else {
-        isPlaying = true;
-        btnPlay.textContent = "❚❚";
-
-        if (playbackSpeed < 0.25) {
-          let lastTs = performance.now();
-          let virtualTime = analyzedFrames[currentIdx]?.timeSec || 0;
-          const totalDur = analyzedFrames[analyzedFrames.length - 1]?.timeSec || 1;
-
-          const slowLoop = (now) => {
-            if (!isPlaying) return;
-            const dtSec = (now - lastTs) / 1000;
-            lastTs = now;
-            virtualTime += dtSec * playbackSpeed;
-            if (virtualTime >= totalDur) virtualTime = 0;
-
-            const idx = Math.min(analyzedFrames.length - 1, Math.max(0, Math.round(virtualTime * sampleFps)));
-            if (idx !== currentIdx) {
-              currentIdx = idx;
-              scrubber.value = idx;
-              procVideo.currentTime = analyzedFrames[idx].timeSec;
-            }
-            drawOverlay(currentIdx);
-            playRaf = requestAnimationFrame(slowLoop);
+        for (let i = 0; i < n; i++) {
+          const lm = poses[i]?.landmarks;
+          if (!lm) {
+            wristRelCm[i] = i > 0 ? wristRelCm[i - 1] : { x: 0, y: 0 };
+            continue;
+          }
+          const sh = lm[side.throwSh], elb = lm[side.throwElb], wri = lm[side.throwWri];
+          // X positive toward throwing direction (right for RHP, left for LHP)
+          const dir = state.config.hand === 'RHP' ? 1 : -1;
+          wristRelCm[i] = {
+            x: (wri.x - sh.x) * aspect * cmPerNorm * dir,
+            y: (sh.y - wri.y) * cmPerNorm // Up is positive cm
           };
-          playRaf = requestAnimationFrame(slowLoop);
+
+          elbowDeg[i] = calcJointAngle(sh, elb, wri, aspect);
+
+          const midHip = { x: (lm[LM.L_HIP].x + lm[LM.R_HIP].x) / 2, y: (lm[LM.L_HIP].y + lm[LM.R_HIP].y) / 2 };
+          const midSh = { x: (lm[LM.L_SH].x + lm[LM.R_SH].x) / 2, y: (lm[LM.L_SH].y + lm[LM.R_SH].y) / 2 };
+          shoulderDeg[i] = calcJointAngle(midHip, sh, elb, aspect);
+          kneeDeg[i] = calcJointAngle(lm[side.leadHip], lm[side.leadKnee], lm[side.leadAnk], aspect);
+
+          const tDir = (lm[side.leadAnk].x - lm[side.backAnk].x) >= 0 ? 1 : -1;
+          trunkDeg[i] = clamp(
+            Math.round((Math.atan2((midSh.x - midHip.x) * aspect * tDir, Math.max(1e-4, midHip.y - midSh.y)) * 180) / Math.PI),
+            -15, 75
+          );
+
+          if (i > 0 && poses[i - 1]?.landmarks) {
+            const pw = poses[i - 1].landmarks[side.throwWri];
+            const distCm = Math.hypot((wri.x - pw.x) * aspect * cmPerNorm, (wri.y - pw.y) * cmPerNorm);
+            // cm/frame * fps = cm/s -> * 0.036 = km/h
+            rawSpeed[i] = Math.min(185, distCm * fps * 0.036);
+          }
+        }
+
+        // 3-frame smoothing for speed curve
+        const smoothSpeed = rawSpeed.map((_, i) => {
+          const a = rawSpeed[Math.max(0, i - 1)];
+          const b = rawSpeed[i];
+          const c = rawSpeed[Math.min(n - 1, i + 1)];
+          return (a + b * 2 + c) / 4;
+        });
+
+        state.series.wristRelCm = wristRelCm;
+        state.series.wristSpeedKmh = smoothSpeed;
+        state.series.elbowDeg = elbowDeg;
+        state.series.shoulderDeg = shoulderDeg;
+        state.series.kneeDeg = kneeDeg;
+        state.series.trunkDeg = trunkDeg;
+      }
+
+      function autoDetectKeyframes() {
+        const poses = state.poses;
+        const n = poses.length;
+        if (n < 8) return;
+
+        if (state.media.source === 'demo') {
+          state.keyframes.lift = 42;
+          state.keyframes.foot = 96;
+          state.keyframes.mer = 105;
+          state.keyframes.release = 110;
+          state.keyframes.lowest = computeLowestWristFrame(poses, 110, state.config.hand, 60);
+          return;
+        }
+
+        const side = getSideIndices();
+        const aspect = state.media.aspect || (16 / 9);
+
+        let relIdx = Math.floor(n * 0.6), maxSpd = -1;
+        for (let i = Math.max(1, Math.floor(n * 0.15)); i < Math.floor(n * 0.92); i++) {
+          const a = poses[i - 1]?.landmarks?.[side.throwWri];
+          const b = poses[i]?.landmarks?.[side.throwWri];
+          if (!a || !b) continue;
+          const spd = Math.hypot((b.x - a.x) * aspect, b.y - a.y);
+          if (spd > maxSpd) { maxSpd = spd; relIdx = i; }
+        }
+
+        let liftIdx = Math.max(1, Math.floor(relIdx * 0.35)), minKneeY = 99;
+        for (let i = 0; i < Math.max(2, relIdx - 4); i++) {
+          const lm = poses[i]?.landmarks;
+          if (lm && lm[side.leadKnee].y < minKneeY) { minKneeY = lm[side.leadKnee].y; liftIdx = i; }
+        }
+
+        let footIdx = clamp(Math.round(lerp(liftIdx, relIdx, 0.78)), liftIdx + 1, Math.max(liftIdx + 1, relIdx - 2));
+        let maxAnkY = -1;
+        for (let i = liftIdx + 1; i < Math.max(liftIdx + 2, relIdx - 1); i++) {
+          const lm = poses[i]?.landmarks;
+          if (lm && lm[side.leadAnk].y > maxAnkY) { maxAnkY = lm[side.leadAnk].y; footIdx = i; }
+        }
+
+        const merIdx = clamp(Math.round(lerp(footIdx, relIdx, 0.7)), footIdx + 1, Math.max(footIdx + 1, relIdx - 1));
+        const lowestIdx = computeLowestWristFrame(poses, relIdx, state.config.hand, state.config.fps);
+        state.keyframes = { lift: liftIdx, foot: footIdx, mer: merIdx, release: relIdx, lowest: lowestIdx };
+      }
+
+      function computeDiagnostics() {
+        const s = state.series;
+        const kf = state.keyframes;
+        const n = state.poses.length;
+        if (n < 5) return null;
+
+        const side = getSideIndices();
+        const aspect = state.media.aspect || (16 / 9);
+        const fpLm = state.poses[clamp(kf.foot, 0, n - 1)]?.landmarks;
+
+        const fpElbow = s.elbowDeg[clamp(kf.foot, 0, n - 1)] || 0;
+        const merShoulder = s.shoulderDeg[clamp(kf.mer, 0, n - 1)] || 0;
+        const relKnee = s.kneeDeg[clamp(kf.release, 0, n - 1)] || 0;
+        const relTrunk = s.trunkDeg[clamp(kf.release, 0, n - 1)] || 0;
+
+        let strideCm = 0, stridePct = 0;
+        if (fpLm) {
+          const strideNorm = Math.abs(fpLm[side.leadAnk].x - fpLm[side.backAnk].x) * aspect;
+          strideCm = Math.round(strideNorm * s.cmPerNorm);
+          stridePct = Math.round((strideCm / state.config.heightCm) * 100);
+        }
+
+        let peakVel = 0;
+        const vStart = clamp(kf.lift, 0, n - 1);
+        const vEnd = clamp(kf.lowest, vStart, n - 1);
+        for (let i = vStart; i <= vEnd; i++) {
+          if (s.wristSpeedKmh[i] > peakVel) peakVel = s.wristSpeedKmh[i];
+        }
+        peakVel = Math.round(peakVel);
+
+        const accelMs = Math.max(0, Math.round(((kf.release - kf.mer) / state.config.fps) * 1000));
+
+        const evalRange = (val, low, high) => {
+          if (val < low) return { label: '偏低', cls: 'tag-warn' };
+          if (val > high) return { label: '偏高', cls: 'tag-bad' };
+          return { label: '理想', cls: 'tag-ok' };
+        };
+
+        const items = [
+          { name: '著地時手肘屈曲', val: `${fpElbow}°`, ref: '目標 75°–105°', status: evalRange(fpElbow, 75, 105) },
+          { name: '最大外旋肩外展', val: `${merShoulder}°`, ref: '目標 85°–110°', status: evalRange(merShoulder, 85, 110) },
+          { name: '放球時前膝角度', val: `${relKnee}°`, ref: '目標 140°–175°', status: evalRange(relKnee, 140, 175) },
+          { name: '放球時軀幹前傾', val: `${relTrunk}°`, ref: '目標 25°–45°', status: evalRange(relTrunk, 25, 45) },
+          { name: '跨步距離', val: `${stridePct}% (${strideCm}cm)`, ref: '目標 75%–90%', status: evalRange(stridePct, 75, 90) },
+          { name: '峰值手腕速度', val: `${peakVel} km/h`, ref: '加速期峰值', status: { label: '實測', cls: 'tag-ok' } },
+          { name: '加速期耗時', val: `${accelMs} ms`, ref: '最大外旋→放球', status: evalRange(accelMs, 40, 110) }
+        ];
+
+        // Dynamic pitching coach insights
+        const notes = [];
+        if (fpElbow < 75) notes.push('前腳著地時手肘屈曲偏小（過早收縮），建議在分球至著地階段保持手臂自然延伸，避免內側手肘壓力過大。');
+        else if (fpElbow > 105) notes.push('前腳著地時手肘偏直（Arm Drag 風險），建議加強前臂擺盪節奏，確保著地瞬間進入 90° 左右的蓄力位置。');
+        else notes.push('前腳著地時手肘屈曲角度理想，成功建立良好的動力鏈銜接與蓄力姿勢。');
+
+        if (relKnee < 140) notes.push('放球時前膝偏彎，下肢煞車（Lead-leg Block）支撐不足，建議強化前腳股四頭肌離心支撐以提升球速轉換效率。');
+        else notes.push('放球時前腳支撐穩固，有效將下肢水平動能轉換為軀幹前傾與上肢加速。');
+
+        if (stridePct < 75) notes.push(`跨步距離（${stridePct}% 身高）略短，可透過軸心腳臀部水平推動練習，將跨步延伸至身高的 80%–85%。`);
+        else if (stridePct > 90) notes.push(`跨步距離（${stridePct}% 身高）偏長，需注意重心是否過低而影響骨盆旋轉速度。`);
+        else notes.push(`跨步距離（${stridePct}% 身高）落在職業投手理想區間，有助於縮短出手距離並維持控球穩定。`);
+
+        return { items, notes, peakVel, fpElbow, merShoulder, relKnee, relTrunk, strideCm, stridePct, accelMs };
+      }
+
+      // ==========================================================================
+      // 4. VIDEO STAGE RENDERING (NO CENTER SPINE LINE + 3-COLOR WRIST TRAIL)
+      // ==========================================================================
+      function getContainRect() {
+        const sw = els.stageWrap.clientWidth, sh = els.stageWrap.clientHeight;
+        if (!sw || !sh) return { left: 0, top: 0, width: 1, height: 1 };
+        const aspect = state.media.aspect || (16 / 9);
+        const stageAspect = sw / sh;
+        let width, height, left, top;
+        if (aspect > stageAspect) {
+          width = sw; height = sw / aspect; left = 0; top = (sh - height) / 2;
         } else {
-          procVideo.playbackRate = playbackSpeed;
-          if (currentIdx >= analyzedFrames.length - 1) {
-            currentIdx = 0;
-            procVideo.currentTime = 0;
-          }
-          procVideo.play();
+          height = sh; width = sh * aspect; top = 0; left = (sw - width) / 2;
+        }
+        return { left, top, width, height };
+      }
 
-          const syncLoop = () => {
-            if (!isPlaying) return;
-            const t = procVideo.currentTime;
-            const idx = Math.min(analyzedFrames.length - 1, Math.max(0, Math.round(t * sampleFps)));
-            currentIdx = idx;
-            scrubber.value = idx;
-            drawOverlay(idx);
+      function syncStageCanvas() {
+        const rect = getContainRect();
+        const dpr = window.devicePixelRatio || 1;
+        [els.demoCanvas, els.overlayCanvas].forEach((c) => {
+          c.style.left = `${rect.left}px`; c.style.top = `${rect.top}px`;
+          c.style.width = `${rect.width}px`; c.style.height = `${rect.height}px`;
+          c.width = Math.round(rect.width * dpr); c.height = Math.round(rect.height * dpr);
+        });
+        demoCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        overCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
 
-            if (procVideo.ended || idx >= analyzedFrames.length - 1) {
-              procVideo.currentTime = 0;
-              procVideo.play();
+      function drawDemoFrame(ctx, w, h, frameIdx) {
+        ctx.fillStyle = '#0b0e14';
+        ctx.fillRect(0, 0, w, h);
+
+        const groundY = h * 0.86;
+        ctx.fillStyle = '#121721';
+        ctx.fillRect(0, groundY, w, h - groundY);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(0, groundY); ctx.lineTo(w, groundY); ctx.stroke();
+
+        // Subtle pitching rubber
+        const rubberX = state.config.hand === 'LHP' ? w * 0.75 : w * 0.25;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+        ctx.fillRect(rubberX - 12, groundY - 2, 24, 4);
+
+        const lm = state.poses[frameIdx]?.landmarks;
+        if (!lm) return;
+
+        // Subtle dark-slate silhouette behind white wireframe
+        const p = (idx) => [lm[idx].x * w, lm[idx].y * h];
+        const seg = (a, b, lw) => {
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+          ctx.lineWidth = lw; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+        };
+        const midSh = [(lm[LM.L_SH].x + lm[LM.R_SH].x) * 0.5 * w, (lm[LM.L_SH].y + lm[LM.R_SH].y) * 0.5 * h];
+        const midHip = [(lm[LM.L_HIP].x + lm[LM.R_HIP].x) * 0.5 * w, (lm[LM.L_HIP].y + lm[LM.R_HIP].y) * 0.5 * h];
+        seg(midHip, midSh, Math.max(14, h * 0.055));
+        seg(p(LM.L_HIP), p(LM.L_KNEE), Math.max(9, h * 0.032));
+        seg(p(LM.L_KNEE), p(LM.L_ANK), Math.max(7, h * 0.024));
+        seg(p(LM.R_HIP), p(LM.R_KNEE), Math.max(9, h * 0.032));
+        seg(p(LM.R_KNEE), p(LM.R_ANK), Math.max(7, h * 0.024));
+        seg(p(LM.L_SH), p(LM.L_ELB), Math.max(7, h * 0.022));
+        seg(p(LM.L_ELB), p(LM.L_WRI), Math.max(5, h * 0.017));
+        seg(p(LM.R_SH), p(LM.R_ELB), Math.max(7, h * 0.022));
+        seg(p(LM.R_ELB), p(LM.R_WRI), Math.max(5, h * 0.017));
+
+        // Subtle head silhouette
+        const head = p(LM.NOSE);
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.24)';
+        ctx.beginPath();
+        ctx.arc(head[0], head[1], Math.max(8, h * 0.032), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Draw Skeleton (NO center spine line, NO hip center circle) + 3-Color Smooth Spline Wrist Trajectory
+      function drawVideoOverlays(ctx, w, h, frameIdx, forceBoth = false) {
+        const poses = state.poses;
+        if (!poses.length) return;
+        const safeIdx = clamp(frameIdx, 0, poses.length - 1);
+        const kf = state.keyframes;
+        const side = getSideIndices();
+
+        // A. THROWING WRIST SILKY-SMOOTH CATMULL-ROM TRAJECTORY (legLift -> lowestWrist)
+        if (forceBoth || state.toggles.trail) {
+          const startIdx = clamp(kf.lift, 0, poses.length - 1);
+          const stopIdx = clamp(kf.lowest, startIdx, poses.length - 1);
+
+          if (stopIdx > startIdx) {
+            // Build spline across the FULL continuous path (lift -> lowest) BEFORE slicing/coloring
+            const rawPts = [];
+            for (let i = startIdx; i <= stopIdx; i++) {
+              const lm = poses[i]?.landmarks;
+              const wr = lm ? lm[side.throwWri] : null;
+              const ok = Boolean(wr && (wr.visibility === undefined || wr.visibility >= 0.45));
+              rawPts.push(ok ? { frame: i, x: wr.x * w, y: wr.y * h, ok: true } : { frame: i, x: 0, y: 0, ok: false });
             }
-            playRaf = requestAnimationFrame(syncLoop);
-          };
-          playRaf = requestAnimationFrame(syncLoop);
+
+            const smoothSpline = buildSmoothWristCurve(rawPts, state.config.fps, state.sampleStep, 16);
+            const visibleSpline = smoothSpline.filter((pt) => pt.frame <= Math.min(safeIdx, stopIdx));
+
+            if (visibleSpline.length > 1) {
+              ctx.save();
+              ctx.lineWidth = Math.max(2.6, Math.min(3.5, w * 0.0036));
+              ctx.lineCap = 'round';
+              ctx.lineJoin = 'round';
+
+              let segColor = getPhaseColor(visibleSpline[1].frame, kf);
+              ctx.strokeStyle = segColor;
+              ctx.beginPath();
+              ctx.moveTo(visibleSpline[0].x, visibleSpline[0].y);
+
+              for (let i = 1; i < visibleSpline.length; i++) {
+                const pt = visibleSpline[i];
+                const nextColor = getPhaseColor(pt.frame, kf);
+                ctx.lineTo(pt.x, pt.y);
+                if (nextColor !== segColor) {
+                  ctx.stroke();
+                  segColor = nextColor;
+                  ctx.strokeStyle = segColor;
+                  ctx.beginPath();
+                  ctx.moveTo(pt.x, pt.y);
+                }
+              }
+              ctx.stroke();
+
+              // Clean purple endpoint dot at lowestWrist once reached
+              if (safeIdx >= stopIdx) {
+                const last = visibleSpline[visibleSpline.length - 1];
+                ctx.fillStyle = '#a855f7';
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1.4;
+                ctx.beginPath(); ctx.arc(last.x, last.y, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+              }
+              ctx.restore();
+            }
+          }
+        }
+
+        // B. PURE WHITE SKELETON — STRICTLY NO CENTER SPINE LINE OR MID-HIP CIRCLE
+        if (forceBoth || state.toggles.skeleton) {
+          const lm = poses[safeIdx]?.landmarks;
+          if (lm) {
+            const pt = (idx) => ({ x: lm[idx].x * w, y: lm[idx].y * h });
+            const line = (a, b) => {
+              ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+            };
+
+            ctx.save();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = Math.max(1.8, Math.min(2.4, w * 0.0024));
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            // Torso perimeter box ONLY (11-12, 11-23, 12-24, 23-24)
+            line(pt(LM.L_SH), pt(LM.R_SH));
+            line(pt(LM.L_SH), pt(LM.L_HIP));
+            line(pt(LM.R_SH), pt(LM.R_HIP));
+            line(pt(LM.L_HIP), pt(LM.R_HIP));
+
+            // Arms (11-13-15, 12-14-16)
+            line(pt(LM.L_SH), pt(LM.L_ELB)); line(pt(LM.L_ELB), pt(LM.L_WRI));
+            line(pt(LM.R_SH), pt(LM.R_ELB)); line(pt(LM.R_ELB), pt(LM.R_WRI));
+
+            // Legs (23-25-27, 24-26-28)
+            line(pt(LM.L_HIP), pt(LM.L_KNEE)); line(pt(LM.L_KNEE), pt(LM.L_ANK));
+            line(pt(LM.R_HIP), pt(LM.R_KNEE)); line(pt(LM.R_KNEE), pt(LM.R_ANK));
+
+            // Small 3px white joint circles
+            ctx.fillStyle = '#ffffff';
+            [
+              LM.L_SH, LM.R_SH, LM.L_ELB, LM.R_ELB, LM.L_WRI, LM.R_WRI,
+              LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANK, LM.R_ANK
+            ].forEach((idx) => {
+              const p = pt(idx);
+              ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, Math.PI * 2); ctx.fill();
+            });
+            ctx.restore();
+          }
         }
       }
-    });
 
-    scrubber.addEventListener("input", () => {
-      stopPlayback();
-      currentIdx = parseInt(scrubber.value, 10);
-      seekAndRender(currentIdx);
-    });
-
-    // ====== 下載分析影片流程（支援 iOS 一鍵分享存相簿） ======
-    btnOpenExport.addEventListener("click", () => {
-      if (!analyzedFrames.length) return;
-      stopPlayback();
-      expSkeleton.checked = chkLiveSkeleton.checked;
-      expTrajectory.checked = chkLiveTrajectory.checked;
-      expHud.checked = chkLiveHud.checked;
-      expSpeed.value = String(playbackSpeed);
-      downloadFallback.style.display = "none";
-      downloadFallback.innerHTML = "";
-      exportModal.style.display = "flex";
-    });
-
-    btnCloseExport.addEventListener("click", () => {
-      if (!isExporting) exportModal.style.display = "none";
-    });
-
-    btnStartExport.addEventListener("click", async () => {
-      if (!analyzedFrames.length || isExporting) return;
-
-      const opts = {
-        showSkeleton: expSkeleton.checked,
-        showTrajectory: expTrajectory.checked,
-        showHud: expHud.checked
-      };
-      const rate = parseFloat(expSpeed.value) || 0.5;
-
-      isExporting = true;
-      cancelTaskFlag = false;
-      exportModal.style.display = "none";
-      showLoading("正在匯出分析影片...", `倍率 ${rate}x｜準備錄製中`, 2, "取消匯出");
-
-      const expCanvas = document.createElement("canvas");
-      expCanvas.width = canvas.width;
-      expCanvas.height = canvas.height;
-      const expCtx = expCanvas.getContext("2d");
-
-      const mime = pickMime();
-      const expStream = expCanvas.captureStream(30);
-      let recorder;
-      try {
-        recorder = mime
-          ? new MediaRecorder(expStream, { mimeType: mime, videoBitsPerSecond: 12_000_000 })
-          : new MediaRecorder(expStream, { videoBitsPerSecond: 12_000_000 });
-      } catch (e) {
-        isExporting = false;
-        hideLoading();
-        alert(`此瀏覽器不支援畫布錄影匯出：${e.message}`);
-        return;
+      // ==========================================================================
+      // 5. PITCH AI ANALYTICS CHARTS (HIGH-DPI, REUSABLE FOR PNG EXPORT)
+      // ==========================================================================
+      function prepChartCanvas(canvas, wrap) {
+        const dpr = window.devicePixelRatio || 1;
+        const w = Math.max(200, wrap.clientWidth);
+        const h = Math.max(160, wrap.clientHeight);
+        if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+          canvas.width = Math.round(w * dpr);
+          canvas.height = Math.round(h * dpr);
+        }
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { ctx, w, h };
       }
 
-      const expChunks = [];
-      recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) expChunks.push(e.data); };
+      // Chart A: 2D Spatial Wrist Coordinates (cm relative to shoulder)
+      let wrist2DMap = []; // [{frame, px, py}] for click-to-seek
+      function drawWrist2DChart(ctx, w, h, curFrame, isExport = false) {
+        ctx.fillStyle = isExport ? '#0d1118' : '#080a0f';
+        ctx.fillRect(0, 0, w, h);
 
-      const finishedPromise = new Promise((resolve) => {
-        recorder.onstop = () => resolve();
+        const relCm = state.series.wristRelCm;
+        const n = relCm.length;
+        if (n < 2) return;
+
+        const kf = state.keyframes;
+        const startIdx = clamp(kf.lift, 0, n - 1);
+        const stopIdx = clamp(kf.lowest, startIdx, n - 1);
+
+        // Compute bounds in cm
+        let minX = -85, maxX = 85, minY = -85, maxY = 85;
+        for (let i = startIdx; i <= stopIdx; i++) {
+          const p = relCm[i];
+          if (!p) continue;
+          minX = Math.min(minX, p.x - 15); maxX = Math.max(maxX, p.x + 15);
+          minY = Math.min(minY, p.y - 15); maxY = Math.max(maxY, p.y + 15);
+        }
+        const padL = 36, padR = 14, padT = 14, padB = 26;
+        const pw = w - padL - padR, ph = h - padT - padB;
+        const span = Math.max(maxX - minX, maxY - minY, 120);
+        const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+        const scale = Math.min(pw, ph) / span;
+        const toX = (cmX) => padL + pw / 2 + (cmX - cx) * scale;
+        const toY = (cmY) => padT + ph / 2 - (cmY - cy) * scale;
+
+        // Subtle coordinate grid
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+        ctx.lineWidth = 1;
+        const stepCm = 40;
+        for (let gx = Math.ceil((cx - span / 2) / stepCm) * stepCm; gx <= cx + span / 2; gx += stepCm) {
+          const x = toX(gx);
+          if (x >= padL && x <= padL + pw) {
+            ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ph); ctx.stroke();
+          }
+        }
+        for (let gy = Math.ceil((cy - span / 2) / stepCm) * stepCm; gy <= cy + span / 2; gy += stepCm) {
+          const y = toY(gy);
+          if (y >= padT && y <= padT + ph) {
+            ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+          }
+        }
+
+        // Shoulder origin crosshair (0, 0)
+        const ox = toX(0), oy = toY(0);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        ctx.lineWidth = 1;
+        if (ox >= padL && ox <= padL + pw) {
+          ctx.beginPath(); ctx.moveTo(ox, padT); ctx.lineTo(ox, padT + ph); ctx.stroke();
+        }
+        if (oy >= padT && oy <= padT + ph) {
+          ctx.beginPath(); ctx.moveTo(padL, oy); ctx.lineTo(padL + pw, oy); ctx.stroke();
+        }
+        ctx.fillStyle = '#94a3b8';
+        ctx.beginPath(); ctx.arc(ox, oy, 3.2, 0, Math.PI * 2); ctx.fill();
+
+        // Plot smooth 3-color Catmull-Rom trajectory from lift -> lowestWrist
+        if (!isExport) wrist2DMap = [];
+        const raw2D = [];
+        for (let i = startIdx; i <= stopIdx; i++) {
+          const p = relCm[i];
+          raw2D.push(p ? { frame: i, x: toX(p.x), y: toY(p.y), ok: true } : { frame: i, x: 0, y: 0, ok: false });
+        }
+        const spline2D = buildSmoothWristCurve(raw2D, state.config.fps, state.sampleStep, 12);
+        if (spline2D.length > 1) {
+          ctx.save();
+          ctx.lineWidth = 2.6;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+
+          let segCol = getPhaseColor(spline2D[1].frame, kf);
+          ctx.strokeStyle = segCol;
+          ctx.beginPath();
+          ctx.moveTo(spline2D[0].x, spline2D[0].y);
+          for (let i = 1; i < spline2D.length; i++) {
+            const pt = spline2D[i];
+            const col = getPhaseColor(pt.frame, kf);
+            ctx.lineTo(pt.x, pt.y);
+            if (!isExport && i % 4 === 0) wrist2DMap.push({ frame: Math.round(pt.frame), px: pt.x, py: pt.y });
+            if (col !== segCol) {
+              ctx.stroke();
+              segCol = col;
+              ctx.strokeStyle = segCol;
+              ctx.beginPath();
+              ctx.moveTo(pt.x, pt.y);
+            }
+          }
+          ctx.stroke();
+
+          // Purple endpoint dot at lowestWrist
+          const last2D = spline2D[spline2D.length - 1];
+          ctx.fillStyle = '#a855f7';
+          ctx.beginPath(); ctx.arc(last2D.x, last2D.y, 4, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+
+        // Current frame white highlight ring
+        const curIdx = clamp(curFrame, startIdx, stopIdx);
+        const curPt = relCm[curIdx];
+        if (curPt) {
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(toX(curPt.x), toY(curPt.y), 5.5, 0, Math.PI * 2); ctx.stroke();
+        }
+
+        // Axis labels
+        ctx.fillStyle = '#64748b';
+        ctx.font = '500 10px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('水平位移 X (cm)', padL + pw / 2, h - 7);
+        ctx.textAlign = 'left';
+        ctx.fillText('Y(cm)', 4, padT + 10);
+      }
+
+      // Chart B: Wrist Linear Velocity Curve (km/h)
+      function drawVelocityChart(ctx, w, h, curFrame, isExport = false) {
+        ctx.fillStyle = isExport ? '#0d1118' : '#080a0f';
+        ctx.fillRect(0, 0, w, h);
+
+        const spd = state.series.wristSpeedKmh;
+        const n = spd.length;
+        if (n < 2) return;
+
+        const kf = state.keyframes;
+        const padL = 38, padR = 12, padT = 16, padB = 24;
+        const pw = w - padL - padR, ph = h - padT - padB;
+
+        let maxV = 60;
+        for (let i = 0; i < n; i++) if (spd[i] > maxV) maxV = spd[i];
+        maxV = Math.ceil(maxV / 20) * 20;
+
+        const toX = (f) => padL + (f / Math.max(1, n - 1)) * pw;
+        const toY = (v) => padT + ph - (clamp(v, 0, maxV) / maxV) * ph;
+
+        // Horizontal grid
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+        ctx.fillStyle = '#64748b';
+        ctx.font = '500 10px -apple-system, sans-serif';
+        ctx.textAlign = 'right';
+        for (let g = 0; g <= 4; g++) {
+          const v = (maxV / 4) * g;
+          const y = toY(v);
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+          ctx.fillText(Math.round(v), padL - 5, y + 3);
+        }
+
+        // Keyframe dashed lines
+        const markers = [
+          { f: kf.lift, col: '#38bdf8' },
+          { f: kf.foot, col: '#f59e0b' },
+          { f: kf.mer, col: '#ef4444' },
+          { f: kf.release, col: '#e2e8f0' },
+          { f: kf.lowest, col: '#a855f7' }
+        ];
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1;
+        markers.forEach((m) => {
+          const x = toX(clamp(m.f, 0, n - 1));
+          ctx.strokeStyle = m.col;
+          ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ph); ctx.stroke();
+        });
+        ctx.restore();
+
+        // Velocity line (dim gray outside lift..lowest, 3 phase colors inside)
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        for (let i = 1; i < n; i++) {
+          const inActive = i >= kf.lift && i <= kf.lowest;
+          ctx.strokeStyle = inActive ? getPhaseColor(i, kf) : 'rgba(148, 163, 184, 0.25)';
+          ctx.beginPath();
+          ctx.moveTo(toX(i - 1), toY(spd[i - 1]));
+          ctx.lineTo(toX(i), toY(spd[i]));
+          ctx.stroke();
+        }
+
+        // Playhead
+        const px = toX(clamp(curFrame, 0, n - 1));
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(px, padT); ctx.lineTo(px, padT + ph); ctx.stroke();
+
+        ctx.fillStyle = '#64748b';
+        ctx.textAlign = 'center';
+        ctx.fillText('時間格數 (Frames)', padL + pw / 2, h - 6);
+      }
+
+      // Tab 2: Multi-Joint Angle Time-Series Waveforms
+      function drawJointsChart(ctx, w, h, curFrame, isExport = false) {
+        ctx.fillStyle = isExport ? '#0d1118' : '#080a0f';
+        ctx.fillRect(0, 0, w, h);
+
+        const s = state.series;
+        const n = s.elbowDeg.length;
+        if (n < 2) return;
+
+        const kf = state.keyframes;
+        const padL = 36, padR = 12, padT = 16, padB = 24;
+        const pw = w - padL - padR, ph = h - padT - padB;
+        const toX = (f) => padL + (f / Math.max(1, n - 1)) * pw;
+        const toY = (deg) => padT + ph - (clamp(deg, 0, 180) / 180) * ph;
+
+        // Horizontal grid (0..180 deg)
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+        ctx.fillStyle = '#64748b';
+        ctx.font = '500 10px -apple-system, sans-serif';
+        ctx.textAlign = 'right';
+        [0, 45, 90, 135, 180].forEach((deg) => {
+          const y = toY(deg);
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+          ctx.fillText(`${deg}°`, padL - 5, y + 3);
+        });
+
+        // Keyframe dashed lines
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1;
+        [
+          { f: kf.lift, col: '#38bdf8' },
+          { f: kf.foot, col: '#f59e0b' },
+          { f: kf.mer, col: '#ef4444' },
+          { f: kf.release, col: '#e2e8f0' },
+          { f: kf.lowest, col: '#a855f7' }
+        ].forEach((m) => {
+          const x = toX(clamp(m.f, 0, n - 1));
+          ctx.strokeStyle = m.col;
+          ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ph); ctx.stroke();
+        });
+        ctx.restore();
+
+        // Draw enabled joint curves
+        const curves = [
+          { key: 'elbow', data: s.elbowDeg, col: '#38bdf8' },
+          { key: 'shoulder', data: s.shoulderDeg, col: '#34d399' },
+          { key: 'knee', data: s.kneeDeg, col: '#fbbf24' },
+          { key: 'trunk', data: s.trunkDeg, col: '#fb7185' }
+        ];
+        ctx.lineWidth = 2;
+        curves.forEach((c) => {
+          if (!isExport && !state.jointVisible[c.key]) return;
+          ctx.strokeStyle = c.col;
+          ctx.beginPath();
+          for (let i = 0; i < n; i++) {
+            const x = toX(i), y = toY(c.data[i] || 0);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        });
+
+        // Playhead
+        const px = toX(clamp(curFrame, 0, n - 1));
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(px, padT); ctx.lineTo(px, padT + ph); ctx.stroke();
+
+        ctx.fillStyle = '#64748b';
+        ctx.textAlign = 'center';
+        ctx.fillText('時間格數 (Frames)', padL + pw / 2, h - 6);
+      }
+
+      function renderActiveCharts() {
+        const cur = clamp(state.media.currentFrame, 0, Math.max(0, state.poses.length - 1));
+        const s = state.series;
+
+        // Update live readouts
+        const relPt = s.wristRelCm[cur];
+        els.txtWristXY.textContent = relPt ? `X: ${Math.round(relPt.x)} cm, Y: ${Math.round(relPt.y)} cm` : 'X: -- cm, Y: -- cm';
+        const diag = computeDiagnostics();
+        els.txtPeakVel.textContent = diag ? `峰值速度 ${diag.peakVel} km/h` : '峰值速度 -- km/h';
+        els.txtJointLive.textContent = `肘 ${s.elbowDeg[cur] || 0}° · 肩 ${s.shoulderDeg[cur] || 0}° · 膝 ${s.kneeDeg[cur] || 0}° · 軀 ${s.trunkDeg[cur] || 0}°`;
+
+        if (state.activeTab === 'tabWrist') {
+          const cA = prepChartCanvas(els.canvasWrist2D, els.wrapWrist2D);
+          drawWrist2DChart(cA.ctx, cA.w, cA.h, cur, false);
+          const cB = prepChartCanvas(els.canvasVel, els.wrapVel);
+          drawVelocityChart(cB.ctx, cB.w, cB.h, cur, false);
+        } else if (state.activeTab === 'tabJoints') {
+          const cJ = prepChartCanvas(els.canvasJoints, els.wrapJoints);
+          drawJointsChart(cJ.ctx, cJ.w, cJ.h, cur, false);
+        }
+      }
+
+      function renderCoachTab() {
+        const diag = computeDiagnostics();
+        if (!diag) return;
+        els.metricsGrid.innerHTML = diag.items.map((it) => `
+          <div class="metric-card">
+            <div class="metric-name">${it.name}</div>
+            <div class="metric-val-row">
+              <span class="metric-val tabular">${it.val}</span>
+              <span class="metric-tag ${it.status.cls}">${it.status.label}</span>
+            </div>
+            <div class="metric-ref">${it.ref}</div>
+          </div>
+        `).join('');
+
+        els.coachList.innerHTML = diag.notes.map((n) => `<li>${n}</li>`).join('');
+      }
+
+      // ==========================================================================
+      // 6. ONE-CLICK HIGH-RES (1200 x 1650) PITCH AI DIAGNOSTIC PNG CARD
+      // ==========================================================================
+      function exportDiagnosticPng() {
+        const diag = computeDiagnostics();
+        if (!diag) { showToast('尚未有足夠的動作數據'); return; }
+
+        const W = 1200, H = 1650;
+        const c = document.createElement('canvas');
+        c.width = W; c.height = H;
+        const ctx = c.getContext('2d');
+
+        // Background
+        ctx.fillStyle = '#080a0f';
+        ctx.fillRect(0, 0, W, H);
+
+        // 1. Header
+        ctx.fillStyle = '#11151d';
+        ctx.fillRect(0, 0, W, 106);
+        ctx.fillStyle = '#232a38';
+        ctx.fillRect(0, 105, W, 1);
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '700 30px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillText('PitchLab Pro v3.3 — 投手動作生物力學診斷卡', 36, 52);
+
+        const dateStr = new Date().toISOString().slice(0, 10);
+        const handStr = state.config.hand === 'RHP' ? '右投' : '左投';
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '600 18px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillText(`${handStr}  ·  身高 ${state.config.heightCm} cm  ·  ${state.config.fps} FPS  ·  ${dateStr}`, 36, 86);
+
+        // 2. Top Panel: Video Snapshot with Clean White Skeleton (NO spine) & 3-Color Trail
+        const snapX = 36, snapY = 128, snapW = W - 72, snapH = 490;
+        ctx.fillStyle = '#000000';
+        ctx.strokeStyle = '#232a38';
+        ctx.lineWidth = 2;
+        ctx.fillRect(snapX, snapY, snapW, snapH);
+        ctx.strokeRect(snapX, snapY, snapW, snapH);
+
+        const aspect = state.media.aspect || (16 / 9);
+        let dw = snapW, dh = snapW / aspect;
+        if (dh > snapH) { dh = snapH; dw = snapH * aspect; }
+        const dx = snapX + (snapW - dw) / 2, dy = snapY + (snapH - dh) / 2;
+
+        ctx.save();
+        ctx.translate(dx, dy);
+        if (state.media.source === 'video' && els.analysisVideo.videoWidth) {
+          ctx.drawImage(els.analysisVideo, 0, 0, dw, dh);
+        } else {
+          drawDemoFrame(ctx, dw, dh, state.media.currentFrame);
+        }
+        drawVideoOverlays(ctx, dw, dh, state.media.currentFrame, true);
+        ctx.restore();
+
+        // 3. Middle 2-Column Charts: 2D Wrist Path + Velocity Curve
+        const midY = 642, chartH = 290, gap = 24, colW = (W - 72 - gap) / 2;
+
+        // Left Card: 2D Wrist Coordinates
+        ctx.fillStyle = '#11151d';
+        ctx.strokeStyle = '#232a38';
+        ctx.fillRect(36, midY, colW, chartH + 40);
+        ctx.strokeRect(36, midY, colW, chartH + 40);
+        ctx.fillStyle = '#f1f5f9';
+        ctx.font = '700 18px -apple-system, sans-serif';
+        ctx.fillText('2D 空間手腕座標軌跡 (cm，原點=投球肩)', 52, midY + 28);
+        ctx.save();
+        ctx.translate(44, midY + 38);
+        drawWrist2DChart(ctx, colW - 16, chartH - 6, state.media.currentFrame, true);
+        ctx.restore();
+
+        // Right Card: Velocity Curve
+        const rx = 36 + colW + gap;
+        ctx.fillStyle = '#11151d';
+        ctx.fillRect(rx, midY, colW, chartH + 40);
+        ctx.strokeRect(rx, midY, colW, chartH + 40);
+        ctx.fillStyle = '#f1f5f9';
+        ctx.font = '700 18px -apple-system, sans-serif';
+        ctx.fillText(`手腕線速度曲線 (峰值 ${diag.peakVel} km/h)`, rx + 16, midY + 28);
+        ctx.save();
+        ctx.translate(rx + 8, midY + 38);
+        drawVelocityChart(ctx, colW - 16, chartH - 6, state.media.currentFrame, true);
+        ctx.restore();
+
+        // 4. Lower-Middle Full-Width Chart: Multi-Joint Angle Waveforms
+        const jY = 996, jH = 270;
+        ctx.fillStyle = '#11151d';
+        ctx.fillRect(36, jY, W - 72, jH + 40);
+        ctx.strokeRect(36, jY, W - 72, jH + 40);
+        ctx.fillStyle = '#f1f5f9';
+        ctx.font = '700 18px -apple-system, sans-serif';
+        ctx.fillText('多關節角度時序波形 (°) — 藍:手肘  綠:肩外展  黃:前膝  粉:軀幹前傾', 52, jY + 28);
+        ctx.save();
+        ctx.translate(44, jY + 38);
+        drawJointsChart(ctx, W - 88, jH - 6, state.media.currentFrame, true);
+        ctx.restore();
+
+        // 5. Bottom Section: Metrics Grid + Pitching Coach Recommendations
+        const bY = 1330;
+        const mCols = 4, mGap = 14, mW = (W - 72 - mGap * (mCols - 1)) / mCols, mH = 74;
+        diag.items.slice(0, 7).forEach((it, idx) => {
+          const col = idx % mCols, row = Math.floor(idx / mCols);
+          const x = 36 + col * (mW + mGap), y = bY + row * (mH + 12);
+          ctx.fillStyle = '#11151d';
+          ctx.strokeStyle = '#232a38';
+          ctx.fillRect(x, y, mW, mH);
+          ctx.strokeRect(x, y, mW, mH);
+
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '600 13px -apple-system, sans-serif';
+          ctx.fillText(it.name, x + 12, y + 22);
+
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = '700 22px -apple-system, sans-serif';
+          ctx.fillText(it.val, x + 12, y + 54);
+
+          ctx.fillStyle = it.status.cls === 'tag-ok' ? '#34d399' : (it.status.cls === 'tag-bad' ? '#f87171' : '#fbbf24');
+          ctx.font = '700 13px -apple-system, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(it.status.label, x + mW - 12, y + 52);
+          ctx.textAlign = 'left';
+        });
+
+        // Coach Notes Footer
+        const nY = 1512;
+        ctx.fillStyle = '#11151d';
+        ctx.strokeStyle = '#232a38';
+        ctx.fillRect(36, nY, W - 72, 110);
+        ctx.strokeRect(36, nY, W - 72, 110);
+        ctx.fillStyle = '#facc15';
+        ctx.font = '700 16px -apple-system, sans-serif';
+        ctx.fillText('專業教練診斷建議', 52, nY + 26);
+
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '500 14.5px -apple-system, sans-serif';
+        diag.notes.slice(0, 3).forEach((line, i) => {
+          ctx.fillText(`• ${line}`, 52, nY + 52 + i * 22);
+        });
+
+        const dataUrl = c.toDataURL('image/png');
+        els.pngPreviewImg.src = dataUrl;
+        els.pngDownloadLink.href = dataUrl;
+        els.pngModal.classList.add('open');
+      }
+
+      // ==========================================================================
+      // 7. MEDIAPIPE POSE LANDMARKER (DENSE SAMPLING + SMOOTH INTERPOLATION)
+      // ==========================================================================
+      async function ensurePoseLandmarker() {
+        if (state.mp.landmarker) return state.mp.landmarker;
+        const mod = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm');
+        const wasm = await mod.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+        const modelUrl = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+        try {
+          state.mp.landmarker = await mod.PoseLandmarker.createFromOptions(wasm, {
+            baseOptions: { modelAssetPath: modelUrl, delegate: 'GPU' },
+            runningMode: 'VIDEO', numPoses: 1,
+            minPoseDetectionConfidence: 0.45, minPosePresenceConfidence: 0.45, minTrackingConfidence: 0.45
+          });
+        } catch (_) {
+          state.mp.landmarker = await mod.PoseLandmarker.createFromOptions(wasm, {
+            baseOptions: { modelAssetPath: modelUrl, delegate: 'CPU' },
+            runningMode: 'VIDEO', numPoses: 1
+          });
+        }
+        return state.mp.landmarker;
+      }
+
+      function seekVideoAsync(video, timeSec) {
+        return new Promise((resolve) => {
+          let done = false;
+          const finish = () => { if (!done) { done = true; video.removeEventListener('seeked', finish); resolve(); } };
+          video.addEventListener('seeked', finish, { once: true });
+          setTimeout(finish, 320);
+          video.currentTime = timeSec;
+        });
+      }
+
+      async function runPoseExtraction() {
+        if (state.media.source === 'demo') {
+          const demo = generateDemoPitch(state.config.hand);
+          state.poses = demo.poses;
+          state.sampleStep = 1;
+          autoDetectKeyframes();
+          computeAllSeries();
+          updateAllUI();
+          showToast('已重新分析示範投球');
+          return;
+        }
+        if (state.isAnalyzing) return;
+        pausePlayback();
+        state.isAnalyzing = true;
+        els.btnReanalyze.disabled = true;
+        els.statusPill.textContent = '載入模型中...';
+
+        try {
+          const landmarker = await ensurePoseLandmarker();
+          const video = els.analysisVideo;
+          const dur = video.duration || 0;
+          if (!dur || !video.videoWidth) throw new Error('影片未就緒');
+
+          const fps = state.config.fps;
+          const totalFrames = Math.max(2, Math.round(dur * fps));
+          state.media.totalFrames = totalFrames;
+
+          // Dense sampling: step=1 for <=300, step=2 for 301-650, adaptive beyond
+          const step = totalFrames <= 300 ? 1 : (totalFrames <= 650 ? 2 : Math.ceil(totalFrames / 320));
+          state.sampleStep = step;
+
+          const sampledIndices = [];
+          const sampledLms = [];
+          let lastLm = null;
+
+          for (let f = 0; f < totalFrames; f += step) {
+            await seekVideoAsync(video, Math.min(dur - 0.005, f / fps));
+            state.mp.lastTs += 33;
+            const res = landmarker.detectForVideo(video, state.mp.lastTs);
+            const lm = res?.landmarks?.[0]
+              ? res.landmarks[0].map(p => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility ?? 0.9 }))
+              : lastLm;
+            if (lm) lastLm = lm;
+            sampledIndices.push(f);
+            sampledLms.push(lm);
+            els.statusPill.textContent = `分析中 ${Math.min(totalFrames, f + step)}/${totalFrames}`;
+          }
+
+          // Smooth Catmull-Rom / cubic interpolation across every frame between sampled poses
+          const poses = new Array(totalFrames).fill(null);
+          for (let sIdx = 0; sIdx < sampledIndices.length; sIdx++) {
+            const f1 = sampledIndices[sIdx];
+            const lm1 = sampledLms[sIdx];
+            poses[f1] = { t: f1 / fps, landmarks: lm1 };
+
+            if (sIdx < sampledIndices.length - 1) {
+              const f2 = sampledIndices[sIdx + 1];
+              const lm2 = sampledLms[sIdx + 1];
+              const lm0 = sampledLms[Math.max(0, sIdx - 1)] || lm1;
+              const lm3 = sampledLms[Math.min(sampledLms.length - 1, sIdx + 2)] || lm2;
+
+              for (let f = f1 + 1; f < f2; f++) {
+                const u = (f - f1) / (f2 - f1);
+                if (lm1 && lm2) {
+                  const interp = new Array(33);
+                  for (let j = 0; j < 33; j++) {
+                    const pt = evalCentripetalCatmullRom(lm0[j], lm1[j], lm2[j], lm3[j], u);
+                    interp[j] = {
+                      x: pt.x,
+                      y: pt.y,
+                      z: lerp(lm1[j].z, lm2[j].z, u),
+                      visibility: Math.min(lm1[j].visibility, lm2[j].visibility)
+                    };
+                  }
+                  poses[f] = { t: f / fps, landmarks: interp };
+                } else {
+                  poses[f] = { t: f / fps, landmarks: lm1 || lm2 };
+                }
+              }
+            } else {
+              for (let f = f1 + 1; f < totalFrames; f++) {
+                poses[f] = { t: f / fps, landmarks: lm1 };
+              }
+            }
+          }
+
+          state.poses = poses;
+          autoDetectKeyframes();
+          computeAllSeries();
+          els.statusPill.textContent = `骨架 ${totalFrames}/${totalFrames}`;
+          seekToFrame(state.keyframes.lowest);
+          showToast(`解析完成，軌跡止於最低點 #${state.keyframes.lowest}`);
+        } catch (_) {
+          els.statusPill.textContent = '解析失敗';
+          showToast('無法連線 MediaPipe 模型，請檢查網路');
+        } finally {
+          state.isAnalyzing = false;
+          els.btnReanalyze.disabled = false;
+          updateAllUI();
+        }
+      }
+
+      // ==========================================================================
+      // 8. PLAYBACK, UI SYNC & VIDEO EXPORT
+      // ==========================================================================
+      function renderFrame() {
+        const rect = getContainRect();
+        const idx = clamp(state.media.currentFrame, 0, Math.max(0, state.media.totalFrames - 1));
+
+        if (state.media.source === 'demo') drawDemoFrame(demoCtx, rect.width, rect.height, idx);
+        overCtx.clearRect(0, 0, rect.width, rect.height);
+        drawVideoOverlays(overCtx, rect.width, rect.height, idx);
+
+        const maxF = Math.max(1, state.media.totalFrames - 1);
+        const pct = (idx / maxF) * 100;
+        els.scrubberFill.style.width = `${pct}%`;
+        els.scrubberThumb.style.left = `${pct}%`;
+        els.frameReadout.textContent = `${idx}/${state.media.totalFrames} (${(idx / state.config.fps).toFixed(2)}s)`;
+
+        // Live top-right box
+        els.liveDataBox.classList.toggle('visible', state.toggles.data);
+        if (state.toggles.data) {
+          const s = state.series;
+          els.liveElbow.textContent = `${s.elbowDeg[idx] || 0}°`;
+          els.liveShoulder.textContent = `${s.shoulderDeg[idx] || 0}°`;
+          els.liveKnee.textContent = `${s.kneeDeg[idx] || 0}°`;
+          els.liveTrunk.textContent = `${s.trunkDeg[idx] || 0}°`;
+          els.liveSpeed.textContent = `${Math.round(s.wristSpeedKmh[idx] || 0)} km/h`;
+          els.liveLowest.textContent = `最低點 #${state.keyframes.lowest}`;
+        }
+
+        renderActiveCharts();
+      }
+
+      function renderScrubberMarks() {
+        els.scrubberMarks.innerHTML = '';
+        const maxF = Math.max(1, state.media.totalFrames - 1);
+        const kf = state.keyframes;
+        [
+          { f: kf.lift, col: '#38bdf8' },
+          { f: kf.foot, col: '#f59e0b' },
+          { f: kf.mer, col: '#ef4444' },
+          { f: kf.release, col: '#e2e8f0' }
+        ].forEach((tk) => {
+          const d = document.createElement('div');
+          d.className = 'scrubber-tick';
+          d.style.left = `${(clamp(tk.f, 0, maxF) / maxF) * 100}%`;
+          d.style.background = tk.col;
+          els.scrubberMarks.appendChild(d);
+        });
+        const dot = document.createElement('div');
+        dot.className = 'scrubber-low-dot';
+        dot.style.left = `${(clamp(kf.lowest, 0, maxF) / maxF) * 100}%`;
+        els.scrubberMarks.appendChild(dot);
+      }
+
+      function updateAllUI() {
+        const kf = state.keyframes;
+        els.btnJumpLift.textContent = `抬腳 (${kf.lift})`;
+        els.btnJumpFoot.textContent = `著地 (${kf.foot})`;
+        els.btnJumpMer.textContent = `最大外旋 (${kf.mer})`;
+        els.btnJumpRel.textContent = `放球點 (${kf.release})`;
+        els.txtLowestBadge.textContent = `最低點 (#${kf.lowest})`;
+        renderScrubberMarks();
+        renderCoachTab();
+        renderFrame();
+      }
+
+      function seekToFrame(f) {
+        const c = clamp(Math.round(f), 0, Math.max(0, state.media.totalFrames - 1));
+        state.media.currentFrame = c;
+        if (state.media.source === 'video') els.analysisVideo.currentTime = Math.min(state.media.duration, c / state.config.fps);
+        renderFrame();
+      }
+
+      function startPlayback() {
+        if (state.media.currentFrame >= state.media.totalFrames - 1) seekToFrame(0);
+        state.media.isPlaying = true;
+        els.iconPlay.style.display = 'none'; els.iconPause.style.display = 'block';
+        if (state.media.source === 'video') {
+          els.analysisVideo.playbackRate = state.media.speed;
+          els.analysisVideo.play().catch(() => {});
+        }
+        state.media.lastTickMs = performance.now();
+        cancelAnimationFrame(state.media.rafId);
+        state.media.rafId = requestAnimationFrame(tickPlayback);
+      }
+
+      function pausePlayback() {
+        state.media.isPlaying = false;
+        els.iconPlay.style.display = 'block'; els.iconPause.style.display = 'none';
+        cancelAnimationFrame(state.media.rafId);
+        if (state.media.source === 'video') els.analysisVideo.pause();
+      }
+
+      let demoAcc = 0;
+      function tickPlayback(now) {
+        if (!state.media.isPlaying) return;
+        if (state.media.source === 'video') {
+          state.media.currentFrame = clamp(Math.round(els.analysisVideo.currentTime * state.config.fps), 0, state.media.totalFrames - 1);
+          renderFrame();
+          if (els.analysisVideo.ended) { pausePlayback(); return; }
+        } else {
+          const dt = (now - state.media.lastTickMs) / 1000;
+          state.media.lastTickMs = now;
+          demoAcc += dt * state.config.fps * state.media.speed;
+          if (demoAcc >= 1) {
+            const adv = Math.floor(demoAcc); demoAcc -= adv;
+            state.media.currentFrame = (state.media.currentFrame + adv) % state.media.totalFrames;
+            renderFrame();
+          }
+        }
+        state.media.rafId = requestAnimationFrame(tickPlayback);
+      }
+
+      async function exportAnalyzedVideo() {
+        if (state.isExporting || state.isAnalyzing) return;
+        if (typeof MediaRecorder === 'undefined') { showToast('此瀏覽器不支援影片匯出'); return; }
+        pausePlayback();
+        state.isExporting = true;
+        els.btnExportVideo.disabled = true;
+
+        try {
+          const aspect = state.media.aspect || (16 / 9);
+          const outW = aspect >= 1 ? 960 : 540, outH = Math.round(outW / aspect);
+          const ec = document.createElement('canvas'); ec.width = outW; ec.height = outH;
+          const ectx = ec.getContext('2d');
+
+          const mimes = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+          const mime = mimes.find(m => MediaRecorder.isTypeSupported?.(m)) || '';
+          const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+          const rec = new MediaRecorder(ec.captureStream(30), mime ? { mimeType: mime, videoBitsPerSecond: 3500000 } : undefined);
+          const chunks = [];
+          rec.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
+          const done = new Promise(res => { rec.onstop = () => res(new Blob(chunks, { type: mime || 'video/mp4' })); });
+
+          rec.start(200);
+          const step = Math.max(1, Math.round(state.config.fps / 30));
+          for (let f = 0; f < state.media.totalFrames; f += step) {
+            if (state.media.source === 'video') {
+              await seekVideoAsync(els.analysisVideo, Math.min(state.media.duration, f / state.config.fps));
+              ectx.fillStyle = '#000'; ectx.fillRect(0, 0, outW, outH);
+              ectx.drawImage(els.analysisVideo, 0, 0, outW, outH);
+            } else {
+              drawDemoFrame(ectx, outW, outH, f);
+            }
+            drawVideoOverlays(ectx, outW, outH, f);
+            els.btnExportVideo.textContent = `匯出 ${Math.min(99, Math.round((f / state.media.totalFrames) * 100))}%`;
+            await new Promise(r => setTimeout(r, 26));
+          }
+          rec.stop();
+          const url = URL.createObjectURL(await done);
+          els.videoPreview.src = url;
+          els.videoDownloadLink.href = url;
+          els.videoDownloadLink.download = `PitchLab-v3.3.${ext}`;
+          els.videoModal.classList.add('open');
+          showToast('影片匯出完成');
+        } catch (_) {
+          showToast('影片匯出失敗');
+        } finally {
+          state.isExporting = false;
+          els.btnExportVideo.disabled = false;
+          els.btnExportVideo.textContent = '下載影片';
+          renderFrame();
+        }
+      }
+
+      // ==========================================================================
+      // 9. CAMERA RECORDER MODAL (LIVE RECORDING -> IMMEDIATE AUTO ANALYSIS)
+      // ==========================================================================
+      async function openCameraModal() {
+        pausePlayback();
+        els.cameraModal.classList.add('open');
+        els.camFallback.classList.remove('visible');
+        if (!navigator.mediaDevices?.getUserMedia) {
+          els.camFallback.classList.add('visible'); return;
+        }
+        try {
+          stopCameraStream();
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: { facingMode: { ideal: state.camera.facingMode }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }
+          });
+          state.camera.stream = stream;
+          els.cameraVideo.srcObject = stream;
+          await els.cameraVideo.play();
+        } catch (_) {
+          els.camFallback.classList.add('visible');
+        }
+      }
+
+      function stopCameraStream() {
+        if (state.camera.isRecording) stopCameraRecording();
+        if (state.camera.stream) {
+          state.camera.stream.getTracks().forEach(t => t.stop());
+          state.camera.stream = null;
+        }
+      }
+
+      function closeCameraModal() {
+        stopCameraStream();
+        els.cameraModal.classList.remove('open');
+      }
+
+      function startCameraRecording() {
+        if (!state.camera.stream || typeof MediaRecorder === 'undefined') {
+          showToast('此環境不支援網頁錄影，請改用「原生相機錄影」'); return;
+        }
+        const mimes = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+        const mime = mimes.find(m => MediaRecorder.isTypeSupported?.(m)) || '';
+        state.camera.chunks = [];
+        const rec = new MediaRecorder(state.camera.stream, mime ? { mimeType: mime } : undefined);
+        rec.ondataavailable = (e) => { if (e.data?.size) state.camera.chunks.push(e.data); };
+        rec.onstop = () => {
+          const url = URL.createObjectURL(new Blob(state.camera.chunks, { type: mime || 'video/mp4' }));
+          closeCameraModal();
+          showToast('錄影完成，自動開始骨架與軌跡分析...');
+          loadVideoFromUrl(url);
+        };
+        rec.start(200);
+        state.camera.recorder = rec;
+        state.camera.isRecording = true;
+        state.camera.startMs = performance.now();
+        els.btnShutter.classList.add('recording');
+        els.camRecBadge.classList.add('active');
+
+        state.camera.timerId = setInterval(() => {
+          const elapsed = (performance.now() - state.camera.startMs) / 1000;
+          els.camRecTime.textContent = `00:${elapsed.toFixed(1).padStart(4, '0')}`;
+        }, 100);
+
+        if (state.camera.autoStopSec > 0) {
+          state.camera.autoStopId = setTimeout(() => {
+            if (state.camera.isRecording) stopCameraRecording();
+          }, state.camera.autoStopSec * 1000);
+        }
+      }
+
+      function stopCameraRecording() {
+        if (!state.camera.isRecording) return;
+        state.camera.isRecording = false;
+        clearInterval(state.camera.timerId);
+        clearTimeout(state.camera.autoStopId);
+        els.btnShutter.classList.remove('recording');
+        els.camRecBadge.classList.remove('active');
+        if (state.camera.recorder?.state !== 'inactive') state.camera.recorder.stop();
+      }
+
+      function handleShutter() {
+        if (state.camera.isRecording) { stopCameraRecording(); return; }
+        if (state.camera.countdownSec <= 0) { startCameraRecording(); return; }
+        let sec = state.camera.countdownSec;
+        els.camCountdown.textContent = sec;
+        els.camCountdown.classList.add('active');
+        const iv = setInterval(() => {
+          sec--;
+          if (sec <= 0) {
+            clearInterval(iv);
+            els.camCountdown.classList.remove('active');
+            startCameraRecording();
+          } else {
+            els.camCountdown.textContent = sec;
+          }
+        }, 1000);
+      }
+
+      // ==========================================================================
+      // 10. MEDIA LOADERS & EVENT WIRING
+      // ==========================================================================
+      function loadDemoMode() {
+        pausePlayback();
+        state.media.source = 'demo';
+        state.media.aspect = 16 / 9;
+        state.sampleStep = 1;
+        els.analysisVideo.style.display = 'none';
+        els.demoCanvas.style.display = 'block';
+
+        const demo = generateDemoPitch(state.config.hand);
+        state.poses = demo.poses;
+        state.media.duration = demo.duration;
+        state.media.totalFrames = demo.totalFrames;
+        autoDetectKeyframes();
+        computeAllSeries();
+        state.media.currentFrame = 150;
+        els.statusPill.textContent = `示範 ${demo.totalFrames}/${demo.totalFrames}`;
+
+        syncStageCanvas();
+        updateAllUI();
+      }
+
+      function loadVideoFromUrl(url) {
+        pausePlayback();
+        if (state.media.objectUrl) URL.revokeObjectURL(state.media.objectUrl);
+        state.media.objectUrl = url;
+        state.media.source = 'video';
+        state.poses = [];
+        els.demoCanvas.style.display = 'none';
+        els.analysisVideo.style.display = 'block';
+        els.analysisVideo.src = url;
+        els.analysisVideo.load();
+        els.analysisVideo.onloadedmetadata = () => {
+          state.media.duration = els.analysisVideo.duration || 0;
+          state.media.totalFrames = Math.max(2, Math.round(state.media.duration * state.config.fps));
+          state.media.currentFrame = 0;
+          if (els.analysisVideo.videoWidth && els.analysisVideo.videoHeight) {
+            state.media.aspect = els.analysisVideo.videoWidth / els.analysisVideo.videoHeight;
+          }
+          syncStageCanvas();
+          updateAllUI();
+          runPoseExtraction();
+        };
+      }
+
+      // Top HUD events
+      els.selHand.addEventListener('change', (e) => {
+        state.config.hand = e.target.value;
+        if (state.media.source === 'demo') {
+          const cur = state.media.currentFrame;
+          state.poses = generateDemoPitch(state.config.hand).poses;
+          autoDetectKeyframes();
+          state.media.currentFrame = cur;
+        } else if (state.poses.length) {
+          state.keyframes.lowest = computeLowestWristFrame(state.poses, state.keyframes.release, state.config.hand, state.config.fps);
+        }
+        computeAllSeries();
+        updateAllUI();
       });
 
-      const totalDur = analyzedFrames[analyzedFrames.length - 1].timeSec || procVideo.duration || 1;
-      procVideo.pause();
-      if (Math.abs(procVideo.currentTime - 0) > 0.002) {
-        await new Promise((resolve) => {
-          const timer = setTimeout(resolve, 200);
-          procVideo.onseeked = () => { clearTimeout(timer); resolve(); };
-          procVideo.currentTime = 0;
+      els.inpHeight.addEventListener('change', (e) => {
+        state.config.heightCm = clamp(Number(e.target.value) || 180, 130, 225);
+        e.target.value = state.config.heightCm;
+        computeAllSeries();
+        updateAllUI();
+      });
+
+      els.selFps.addEventListener('change', (e) => {
+        state.config.fps = Number(e.target.value) || 60;
+        if (state.media.source === 'video' && state.media.duration > 0) {
+          state.media.totalFrames = Math.max(2, Math.round(state.media.duration * state.config.fps));
+        }
+        if (state.poses.length) {
+          state.keyframes.lowest = computeLowestWristFrame(state.poses, state.keyframes.release, state.config.hand, state.config.fps);
+          computeAllSeries();
+        }
+        updateAllUI();
+      });
+
+      const triggerImport = () => { els.fileInput.value = ''; els.fileInput.click(); };
+      const triggerNativeCam = () => { els.nativeCamInput.value = ''; els.nativeCamInput.click(); };
+      els.btnImport.addEventListener('click', triggerImport);
+      els.btnCamImport.addEventListener('click', () => { closeCameraModal(); triggerImport(); });
+      els.btnNativeCam.addEventListener('click', triggerNativeCam);
+      els.btnCamNativeFallback.addEventListener('click', triggerNativeCam);
+
+      els.fileInput.addEventListener('change', (e) => {
+        const f = e.target.files?.[0];
+        if (f) loadVideoFromUrl(URL.createObjectURL(f));
+      });
+      els.nativeCamInput.addEventListener('change', (e) => {
+        const f = e.target.files?.[0];
+        if (f) {
+          closeCameraModal();
+          showToast('已取得原生錄影，自動開始分析...');
+          loadVideoFromUrl(URL.createObjectURL(f));
+        }
+      });
+
+      els.btnReanalyze.addEventListener('click', runPoseExtraction);
+      els.btnExportVideo.addEventListener('click', exportAnalyzedVideo);
+      els.btnOpenCamera.addEventListener('click', openCameraModal);
+
+      // Camera modal events
+      els.btnCloseCam.addEventListener('click', closeCameraModal);
+      els.btnCamBack.addEventListener('click', closeCameraModal);
+      els.btnCamRetry.addEventListener('click', openCameraModal);
+      els.btnFlipCam.addEventListener('click', () => {
+        state.camera.facingMode = state.camera.facingMode === 'environment' ? 'user' : 'environment';
+        openCameraModal();
+      });
+      els.btnToggleGrid.addEventListener('click', () => {
+        state.camera.grid = !state.camera.grid;
+        els.camGrid.classList.toggle('visible', state.camera.grid);
+        els.btnToggleGrid.textContent = `輔助線: ${state.camera.grid ? '開' : '關'}`;
+      });
+      els.btnCycleCountdown.addEventListener('click', () => {
+        const opts = [0, 3, 5];
+        const next = opts[(opts.indexOf(state.camera.countdownSec) + 1) % opts.length];
+        state.camera.countdownSec = next;
+        els.btnCycleCountdown.textContent = `倒數: ${next === 0 ? '關閉' : next + '秒'}`;
+      });
+      els.btnCycleAutoStop.addEventListener('click', () => {
+        const opts = [0, 5, 8, 10];
+        const next = opts[(opts.indexOf(state.camera.autoStopSec) + 1) % opts.length];
+        state.camera.autoStopSec = next;
+        els.btnCycleAutoStop.textContent = `自動停止: ${next === 0 ? '不限' : next + '秒'}`;
+      });
+      els.btnShutter.addEventListener('click', handleShutter);
+
+      // Playback & Scrubber
+      els.btnPlay.addEventListener('click', () => state.media.isPlaying ? pausePlayback() : startPlayback());
+      els.btnStepBack.addEventListener('click', () => { pausePlayback(); seekToFrame(state.media.currentFrame - 1); });
+      els.btnStepFwd.addEventListener('click', () => { pausePlayback(); seekToFrame(state.media.currentFrame + 1); });
+      els.selSpeed.addEventListener('change', (e) => {
+        state.media.speed = Number(e.target.value) || 0.5;
+        if (state.media.source === 'video') els.analysisVideo.playbackRate = state.media.speed;
+      });
+
+      let scrubbing = false;
+      const scrubTo = (e) => {
+        const rect = els.scrubber.getBoundingClientRect();
+        const ratio = clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+        seekToFrame(Math.round(ratio * Math.max(0, state.media.totalFrames - 1)));
+      };
+      els.scrubber.addEventListener('pointerdown', (e) => { scrubbing = true; pausePlayback(); els.scrubber.setPointerCapture(e.pointerId); scrubTo(e); });
+      els.scrubber.addEventListener('pointermove', (e) => { if (scrubbing) scrubTo(e); });
+      els.scrubber.addEventListener('pointerup', () => { scrubbing = false; });
+
+      // Checkboxes
+      els.chkSkeleton.addEventListener('change', (e) => { state.toggles.skeleton = e.target.checked; renderFrame(); });
+      els.chkTrail.addEventListener('change', (e) => { state.toggles.trail = e.target.checked; renderFrame(); });
+      els.chkData.addEventListener('change', (e) => { state.toggles.data = e.target.checked; renderFrame(); });
+
+      // Keyframe Jump & Set
+      const bindKf = (key, jumpBtn, setBtn, label) => {
+        jumpBtn.addEventListener('click', () => { pausePlayback(); seekToFrame(state.keyframes[key]); });
+        setBtn.addEventListener('click', () => {
+          state.keyframes[key] = state.media.currentFrame;
+          state.keyframes.lowest = computeLowestWristFrame(state.poses, state.keyframes.release, state.config.hand, state.config.fps);
+          updateAllUI();
+          showToast(`已設定${label}為第 ${state.keyframes[key]} 格`);
         });
-      }
+      };
+      bindKf('lift', els.btnJumpLift, els.btnSetLift, '抬腳');
+      bindKf('foot', els.btnJumpFoot, els.btnSetFoot, '著地');
+      bindKf('mer', els.btnJumpMer, els.btnSetMer, '最大外旋');
+      bindKf('release', els.btnJumpRel, els.btnSetRel, '放球點');
+      els.btnJumpLowest.addEventListener('click', () => { pausePlayback(); seekToFrame(state.keyframes.lowest); });
 
-      drawOverlay(0, opts, expCtx);
-      recorder.start();
-
-      const startWall = performance.now();
-      let lastDrawnIdx = -1;
-
-      if (rate >= 0.25) {
-        procVideo.playbackRate = rate;
-        await procVideo.play();
-
-        await new Promise((resolve) => {
-          const tick = () => {
-            if (cancelTaskFlag || procVideo.ended) {
-              procVideo.pause();
-              resolve();
-              return;
-            }
-            const t = procVideo.currentTime;
-            const idx = Math.min(analyzedFrames.length - 1, Math.max(0, Math.round(t * sampleFps)));
-            drawOverlay(idx, opts, expCtx);
-
-            const pct = Math.min(99, Math.round((t / totalDur) * 100));
-            showLoading("正在匯出分析影片...", `倍率 ${rate}x｜進度 ${pct}%`, pct, "取消匯出");
-
-            if (idx >= analyzedFrames.length - 1 && t >= totalDur - 0.02) {
-              procVideo.pause();
-              resolve();
-              return;
-            }
-            requestAnimationFrame(tick);
-          };
-          requestAnimationFrame(tick);
+      // Tabs
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.activeTab = btn.dataset.tab;
+          document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+          document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === state.activeTab));
+          renderActiveCharts();
         });
-      } else {
-        await new Promise((resolve) => {
-          const tick = (now) => {
-            if (cancelTaskFlag) {
-              resolve();
-              return;
-            }
-            const elapsedSec = (now - startWall) / 1000;
-            const targetVideoTime = elapsedSec * rate;
+      });
 
-            if (targetVideoTime >= totalDur) {
-              drawOverlay(analyzedFrames.length - 1, opts, expCtx);
-              resolve();
-              return;
-            }
-
-            const idx = Math.min(analyzedFrames.length - 1, Math.max(0, Math.round(targetVideoTime * sampleFps)));
-            if (idx !== lastDrawnIdx) {
-              lastDrawnIdx = idx;
-              procVideo.currentTime = analyzedFrames[idx].timeSec;
-            }
-            drawOverlay(idx, opts, expCtx);
-
-            const pct = Math.min(99, Math.round((targetVideoTime / totalDur) * 100));
-            showLoading("正在匯出分析影片...", `倍率 ${rate}x（逐格慢動作）｜進度 ${pct}%`, pct, "取消匯出");
-            requestAnimationFrame(tick);
-          };
-          requestAnimationFrame(tick);
+      // Joint curve chips
+      document.querySelectorAll('.joint-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const k = chip.dataset.joint;
+          state.jointVisible[k] = !state.jointVisible[k];
+          chip.classList.toggle('active', state.jointVisible[k]);
+          renderActiveCharts();
         });
-      }
+      });
 
-      if (recorder.state !== "inactive") recorder.stop();
-      await finishedPromise;
-      expStream.getTracks().forEach(t => t.stop());
+      // Interactive Chart Scrubbing
+      const bindTimeChartScrub = (canvas, padL, padR) => {
+        let drag = false;
+        const seek = (e) => {
+          const rect = canvas.getBoundingClientRect();
+          const ratio = clamp((e.clientX - rect.left - padL) / Math.max(1, rect.width - padL - padR), 0, 1);
+          seekToFrame(Math.round(ratio * Math.max(0, state.media.totalFrames - 1)));
+        };
+        canvas.addEventListener('pointerdown', (e) => { drag = true; pausePlayback(); canvas.setPointerCapture(e.pointerId); seek(e); });
+        canvas.addEventListener('pointermove', (e) => { if (drag) seek(e); });
+        canvas.addEventListener('pointerup', () => { drag = false; });
+      };
+      bindTimeChartScrub(els.canvasVel, 38, 12);
+      bindTimeChartScrub(els.canvasJoints, 36, 12);
 
-      isExporting = false;
-      hideLoading();
+      els.canvasWrist2D.addEventListener('pointerdown', (e) => {
+        if (!wrist2DMap.length) return;
+        pausePlayback();
+        const rect = els.canvasWrist2D.getBoundingClientRect();
+        const x = e.clientX - rect.left, y = e.clientY - rect.top;
+        let bestF = state.media.currentFrame, bestD = Infinity;
+        for (const p of wrist2DMap) {
+          const d = Math.hypot(p.px - x, p.py - y);
+          if (d < bestD) { bestD = d; bestF = p.frame; }
+        }
+        seekToFrame(bestF);
+      });
 
-      seekAndRender(currentIdx);
+      // PNG & Video Modals
+      els.btnExportPng.addEventListener('click', exportDiagnosticPng);
+      els.btnClosePng.addEventListener('click', () => els.pngModal.classList.remove('open'));
+      els.btnCloseVideo.addEventListener('click', () => { els.videoModal.classList.remove('open'); els.videoPreview.pause(); });
 
-      if (cancelTaskFlag || !expChunks.length) return;
+      window.addEventListener('resize', () => { syncStageCanvas(); renderFrame(); });
 
-      const blobType = recorder.mimeType || "video/mp4";
-      const ext = blobType.includes("mp4") ? "mp4" : "webm";
-      const blob = new Blob(expChunks, { type: blobType });
-      const dlUrl = URL.createObjectURL(blob);
-      const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-      const filename = `pitch_ai_${rate}x_${ts}.${ext}`;
-      const videoFile = new File([blob], filename, { type: blobType });
-
-      const canNativeShare = !!(navigator.canShare && navigator.canShare({ files: [videoFile] }));
-
-      if (canNativeShare) {
-        downloadFallback.innerHTML =
-          `匯出完成！點下方按鈕叫出選單並選「儲存影片」：<br><br>` +
-          `<button id="btnNativeShare" class="btn btn-ok" style="width:100%;margin-bottom:8px;">分享 / 儲存到相簿</button>` +
-          `<a href="${dlUrl}" download="${filename}" style="font-size:12px;">或改存到「檔案」App (${filename})</a>`;
-        downloadFallback.style.display = "block";
-        exportModal.style.display = "flex";
-
-        document.getElementById("btnNativeShare").addEventListener("click", async () => {
-          try {
-            await navigator.share({
-              files: [videoFile],
-              title: "投球 AI 分析影片"
-            });
-          } catch (err) {
-            if (err.name !== "AbortError") {
-              alert("無法開啟分享選單，請改點下方連結下載。");
-            }
-          }
-        });
-      } else {
-        const a = document.createElement("a");
-        a.href = dlUrl;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-
-        downloadFallback.innerHTML =
-          `匯出完成！若未自動開始下載，請點此：<br>` +
-          `<a href="${dlUrl}" download="${filename}">手動下載 ${filename}</a>`;
-        downloadFallback.style.display = "block";
-        exportModal.style.display = "flex";
-      }
-    });
+      // Boot
+      loadDemoMode();
+    })();
   </script>
 </body>
 </html>
